@@ -418,9 +418,7 @@ def type_create(args: dict) -> dict:
 
 @command("type_rm")
 def type_rm(args: dict) -> dict:
-    targets = [n.strip() for n in args["targets"]]
-    for n in targets:
-        find(n)
+    targets = [find(n).get_type_name() or n.strip() for n in args["targets"]]  # as IDA spells each
     point("type rm " + ", ".join(targets))
     for n in targets:
         if not ida_typeinf.del_named_type(None, n, ida_typeinf.NTF_TYPE):

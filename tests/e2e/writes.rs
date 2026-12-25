@@ -78,6 +78,10 @@ fn writes_and_undo() {
     assert_eq!(member_names(&e, "noted"), ["count", "", "hi"]);
     e.ok("type field noted 4 --rm");
     assert_eq!(member_names(&e, "noted"), ["count"]);
+    // a type to delete is named as one to print is
+    e.ok("type create 'struct Pair<int,char> { int a; };'");
+    let gone = e.rows("type rm 'struct noted' 'Pair<int, char>'");
+    assert_eq!(col(&gone, "removed"), ["noted", "Pair<int,char>"]);
     e.fails(
         "type create 'struct bad { int a; foo_t b; };'",
         2,
