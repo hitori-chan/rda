@@ -474,7 +474,9 @@ hook's: the virtual calls `xref to`, `cg` and `dis` follow are its.
   vtable's slots start after its typeinfo, which the offsets of a class
   with virtual bases push further from the symbol (`vtables.point`), and
   end at a zero word, the next name, an offset (another base's part), or
-  a word pointing at data.
+  a word pointing at data. Of classes that share a name, the second is
+  `Impl_0` (`mangle.split_again`), and `Lineage.method_at` gives a method
+  the one whose vtable holds it.
 - **Call sites** (`sites.py`; AArch64 and x86-64): a load from the
   vtable pointer (in a pair too), an add of the slot offset (an
   immediate, or a register a `MOV` set), an indirect call or tail jump

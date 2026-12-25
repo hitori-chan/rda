@@ -184,8 +184,8 @@ A long command shows its progress on a terminal. In a pipe only `open`,
 30 s. Scans run in slices of a quarter second, so they never block a GUI
 or another client for long.
 
-Ctrl-C stops the operation in IDA (exit 130); a second one exits at
-once.
+Ctrl-C stops the operation in IDA (exit 130), and a write it cuts short
+is undone; a second one exits at once.
 
 ### Timeouts
 
