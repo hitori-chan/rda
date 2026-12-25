@@ -310,7 +310,7 @@ fn patch_export(
     use std::os::unix::fs::MetadataExt;
     let r = s.call("patch_runs", json!({}), None)?;
     let d = &r.value["data"];
-    let runs = d["runs"].as_array().cloned().unwrap_or_default();
+    let parts = d["parts"].as_array().cloned().unwrap_or_default();
     let ida_input = d["input"].as_str().map(std::path::PathBuf::from);
     let is_idb = |p: &std::path::Path| p.extension().is_some_and(|e| e == "i64" || e == "idb");
     let src = match input {
@@ -344,7 +344,7 @@ fn patch_export(
             ),
         );
     }
-    let outside: Vec<&str> = runs
+    let outside: Vec<&str> = parts
         .iter()
         .filter(|r| r["file_offset"].as_i64().is_none_or(|o| o < 0))
         .filter_map(|r| r["address"].as_str())
@@ -358,7 +358,7 @@ fn patch_export(
     let failed = |p: &std::path::Path, e| Error::Other(format!("{}: {e}", p.display()));
     let mut image = std::fs::read(&src).map_err(|e| failed(&src, e))?;
     let mut bytes = 0;
-    for r in &runs {
+    for r in &parts {
         let off =
             usize::try_from(r["file_offset"].as_u64().unwrap_or_default()).unwrap_or(usize::MAX);
         let b = hex::decode(r["bytes"].as_str().unwrap_or_default())
@@ -386,9 +386,12 @@ fn patch_export(
     Ok(super::message(
         app,
         &format!(
-            "wrote {} ({} patches, {bytes} bytes, from {})",
+            "wrote {} ({}, {bytes} bytes, from {})",
             out.display(),
-            runs.len(),
+            match d["runs"].as_u64() {
+                Some(1) => "1 patch".into(),
+                n => format!("{} patches", n.unwrap_or_default()),
+            },
             src.display()
         ),
     ))

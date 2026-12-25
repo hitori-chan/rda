@@ -361,6 +361,19 @@ def _file_offset(ea: int) -> int:
     return off if off is not None and off >= 0 else -1
 
 
+def _in_file(start: int, end: int) -> list[tuple[int, int, int]]:
+    """[start, end) as the file has it: [(start, end, offset, or -1)]. Two
+    segments that meet in memory may be far from each other there."""
+    out: list[tuple[int, int, int]] = []
+    for ea in range(start, end):
+        off = _file_offset(ea)
+        if out and off == (out[-1][2] + ea - out[-1][0] if out[-1][2] >= 0 else -1):
+            out[-1] = out[-1][0], ea + 1, out[-1][2]
+        else:
+            out.append((ea, ea + 1, off))
+    return out
+
+
 def _write(ea: int, data: bytes, label: str) -> dict:
     if not data or len(data) > MAX:
         raise err.bad_args(f"a patch writes 1 to {MAX} bytes, not {len(data)}")
@@ -584,8 +597,9 @@ def patch_rm(args: dict) -> dict:
 
 @command("patch_runs")
 def patch_runs(args: dict) -> dict:
-    """For `patch export`: rda's patches with their file offsets, and the
-    input file IDA loaded, with its hash."""
+    """For `patch export`: rda's patches (`runs`: how many), in the parts
+    that the file has them in, with their offsets; and the input file IDA
+    loaded, with its hash."""
     patches = runs()
     if over := sorted(relocs.over([(a, a + len(p)) for a, _, p in patches])):
         some = ", ".join(map(fmt.addr, over[:3])) + (", …" if len(over) > 3 else "")
@@ -597,6 +611,11 @@ def patch_runs(args: dict) -> dict:
         "data": {
             "input": ida_nalt.get_input_file_path() or "",
             "sha256": (ida_nalt.retrieve_input_file_sha256() or b"").hex(),
-            "runs": [{"address": fmt.addr(a), "file_offset": _file_offset(a), "bytes": p.hex()} for a, _, p in patches],
+            "runs": len(patches),
+            "parts": [
+                {"address": fmt.addr(start), "file_offset": off, "bytes": p[start - a : end - a].hex()}
+                for a, _, p in patches
+                for start, end, off in _in_file(a, a + len(p))
+            ],
         }
     }

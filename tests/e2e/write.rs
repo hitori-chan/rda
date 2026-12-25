@@ -989,6 +989,20 @@ fn what_ida_said_near_a_patch_is_as_it_was() {
     assert_eq!(e_dis("offsets_x86_64.o", "0x54 -n 1"), call);
 }
 
+/// Two segments that meet in memory, with another's bytes between them in
+/// the file: one patch over both is written to two places.
+#[test]
+fn a_patch_over_two_segments_is_exported_to_both() {
+    let e = Env::new(&["apart"]);
+    e.obj("open apart");
+    e.ok("patch bytes 0x1000c 9090909041424344");
+    has(&e.ok("patch export out"), &["(1 patch, 8 bytes"]);
+    let mut want = std::fs::read(e.work().join("apart")).unwrap();
+    want[0xf4..0xf8].copy_from_slice(&[0x90; 4]);
+    want[0x108..0x10c].copy_from_slice(b"ABCD");
+    assert!(std::fs::read(e.work().join("out")).unwrap() == want);
+}
+
 /// IDA names and types some by itself: `main`, by the code that calls it; a
 /// C++ method's parameters, by its name. Neither goes with the bytes.
 #[test]
