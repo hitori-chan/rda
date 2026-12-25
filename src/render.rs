@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 use serde_json::Value as Json;
 
 use crate::error::{Error, Result};
+use crate::session::{obeyed, push_obeyed};
 
 /// `-o`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -223,19 +224,20 @@ fn escape_controls(s: String) -> String {
     out
 }
 
-/// `s` holds a control character (`char::is_control`: C0, DEL, C1). Every
-/// cell goes through this: the bytes are read 16 at a time, without an
-/// early exit, so the compiler makes SIMD compares of them; only text with
-/// a byte that may start one (below 0x20, 0x7F, or 0xC2, C1's lead byte,
-/// also Latin-1 letters') is read char by char.
+/// `s` holds a character a terminal obeys (`session::obeyed`). Every cell
+/// goes through this: the bytes are read 16 at a time, without an early
+/// exit, so the compiler makes SIMD compares of them; only text with a byte
+/// that may start one (below 0x20, 0x7F, 0xC2, which starts C1's and some
+/// Latin-1 letters, or 0xE2, the direction marks' and much punctuation's)
+/// is read char by char.
 fn has_control(s: &str) -> bool {
-    let suspect = |b: u8| (b < 0x20) | (b == 0x7f) | (b == 0xc2);
+    let suspect = |b: u8| (b < 0x20) | (b == 0x7f) | (b == 0xc2) | (b == 0xe2);
     let (chunks, rest) = s.as_bytes().as_chunks::<16>();
     let maybe = chunks
         .iter()
         .any(|c| c.iter().fold(false, |any, &b| any | suspect(b)))
         || rest.iter().any(|&b| suspect(b));
-    maybe && s.chars().any(char::is_control)
+    maybe && s.chars().any(obeyed)
 }
 
 /// `s` appended to `out`, its control characters escaped
@@ -250,9 +252,7 @@ fn push_escaped(out: &mut String, s: &str) {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            c if c.is_control() => {
-                let _ = write!(out, "\\x{:02x}", u32::from(c));
-            }
+            c if obeyed(c) => push_obeyed(out, c),
             c => out.push(c),
         }
     }
@@ -1009,7 +1009,9 @@ mod tests {
 
     #[test]
     fn control_characters_found_at_any_offset() {
-        for c in ['\0', '\n', '\x1b', '\x7f', '\u{80}', '\u{85}', '\u{9f}'] {
+        for c in [
+            '\0', '\n', '\x1b', '\x7f', '\u{80}', '\u{85}', '\u{9f}', '\u{202e}', '\u{2066}',
+        ] {
             for at in [0, 5, 15, 16, 17, 40] {
                 let s: String = "x".repeat(at) + &c.to_string() + "tail";
                 assert!(has_control(&s), "{c:?} at {at}");
@@ -1019,7 +1021,7 @@ mod tests {
             "",
             "plain ascii text, quite a bit longer than 16 bytes",
             "\u{a9} \u{e9}t\u{e9} \u{100}",
-            "\u{1f600}",
+            "\u{1f600} \u{2026}",
         ] {
             assert!(!has_control(s), "{s:?}");
         }
@@ -1174,14 +1176,17 @@ mod tests {
 
     #[test]
     fn human_formats_escape_terminal_controls() {
-        let rows = vec![json!({"address": "00401000", "value": "a\u{1b}[31mred\nx\u{9b}"})];
+        let rows = vec![json!({"address": "00401000", "value": "a\u{1b}[31mred\nx\u{9b}\u{202e}"})];
         for fmt in [Format::Table, Format::Compact] {
             let out = render(&rows, fmt).unwrap();
             assert!(
                 !out.contains('\u{1b}') && !out.contains('\u{9b}'),
                 "{fmt:?}: {out:?}"
             );
-            assert!(out.contains("\\x1b[31mred\\nx\\x9b"), "{fmt:?}: {out:?}");
+            assert!(
+                out.contains("\\x1b[31mred\\nx\\x9b\\u202e"),
+                "{fmt:?}: {out:?}"
+            );
         }
         let c = json!({"name": "f", "address": "00401000", "code": "f(); // \u{1b}[31mred\n"});
         let c = render(&[c], Format::C).unwrap();

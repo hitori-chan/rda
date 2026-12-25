@@ -474,15 +474,32 @@ pub fn say(text: &str) {
     let _ = std::io::stderr().write_all(text.as_bytes());
 }
 
+/// A terminal obeys `c` rather than show it: a control character (C0, DEL,
+/// C1), or one that has the text after it read from right to left.
+#[must_use]
+pub fn obeyed(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// `c` as rda prints one that is `obeyed`: `\x1b`, `\u202e`.
+pub fn push_obeyed(out: &mut String, c: char) {
+    use std::fmt::Write as _;
+    let n = u32::from(c);
+    let _ = if n < 0x100 {
+        write!(out, "\\x{n:02x}")
+    } else {
+        write!(out, "\\u{n:04x}")
+    };
+}
+
 /// `text` without what a terminal obeys: a message may hold a name of the
 /// binary's, and its escape sequences print as `\x1b`.
 #[must_use]
 pub fn printable(text: &str) -> String {
-    let obeyed = |c: char| c.is_control() && !matches!(c, '\n' | '\t');
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
-        if obeyed(c) {
-            out.push_str(&format!("\\x{:02x}", u32::from(c)));
+        if obeyed(c) && !matches!(c, '\n' | '\t') {
+            push_obeyed(&mut out, c);
         } else {
             out.push(c);
         }
