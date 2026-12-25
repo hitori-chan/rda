@@ -1079,8 +1079,8 @@ Without FUNC_B, FUNC is compared with OTHER's function of the same name.
 | `--depth N` | the functions it calls too, N calls deep, paired by name: a row per function whose C differs, compared as with `--normalize`; not with `--stat` or `-U` |
 
 `--depth` rows are `name`, `depth`, `status` (`changed`, `only here`,
-`only there`, `no C here` or `no C there`), `similarity`, `added` and
-`removed`.
+`only there`, or where Hex-Rays gives none `no C here`, `no C there` or
+`no C`, on neither side), `similarity`, `added` and `removed`.
 
 #### diff data
 

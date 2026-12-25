@@ -233,9 +233,17 @@ fn tree_of(s: &Session, func: &str, depth: u32) -> Result<Vec<(String, u64, Stri
     Ok(out)
 }
 
-/// The C of each function (by address), normalized: None where there is
-/// none (an import).
-fn cs_of(s: &Session, addrs: &[&str]) -> Result<HashMap<String, Option<String>>> {
+/// A function's C on a side of `diff fn --depth`, normalized.
+enum Side {
+    C(String),
+    /// Hex-Rays gives none.
+    Failed,
+    /// It has none: an import.
+    Import,
+}
+
+/// The C of each function (by address).
+fn cs_of(s: &Session, addrs: &[&str]) -> Result<HashMap<String, Side>> {
     let targets: Vec<String> = addrs.iter().map(|a| (*a).to_string()).collect();
     let mut m = serde_json::Map::new();
     m.insert("raw".into(), json!(true));
@@ -244,9 +252,13 @@ fn cs_of(s: &Session, addrs: &[&str]) -> Result<HashMap<String, Option<String>>>
     super::read::each_function(s, "dec", m, &targets, |v| {
         let rows = v["rows"].as_array().into_iter().flatten();
         cs.extend(rows.map(|row| {
-            row.get("error")
-                .is_none()
-                .then(|| normal_c(row["code"].as_str().unwrap_or_default()))
+            if row.get("error").is_none() {
+                Side::C(normal_c(row["code"].as_str().unwrap_or_default()))
+            } else if row.get("address").is_none() || row.get("import").is_some() {
+                Side::Import // or no function is there
+            } else {
+                Side::Failed
+            }
         }));
         Ok(())
     })?;
@@ -308,23 +320,21 @@ fn diff_tree(
     let mut rows = Vec::new();
     let mut same = 0;
     for (name, d, x, y) in &pairs {
-        let cx = x.and_then(|x| ca.get(x).cloned().flatten());
-        let cy = y.and_then(|y| cb.get(y).cloned().flatten());
-        let row = match (x, y, cx, cy) {
-            (Some(_), None, _, _) => json!({"status": "only here"}),
-            (None, Some(_), _, _) => json!({"status": "only there"}),
-            (_, _, Some(cx), Some(cy)) => {
-                let c = alike(&cx, &cy);
+        let row = match (x.and_then(|x| ca.get(x)), y.and_then(|y| cb.get(y))) {
+            (_, None) => json!({"status": "only here"}),
+            (None, _) => json!({"status": "only there"}),
+            (Some(Side::C(cx)), Some(Side::C(cy))) => {
+                let c = alike(cx, cy);
                 if c.added == 0 && c.removed == 0 {
                     same += 1;
                     continue;
                 }
                 json!({"status": "changed", "similarity": c.similarity, "added": c.added, "removed": c.removed})
             }
-            (_, _, None, None) => continue, // an import on both sides: no C
-            (_, _, cx, _) => {
-                json!({"status": if cx.is_none() { "no C here" } else { "no C there" }})
-            }
+            (Some(Side::Import), Some(Side::Import)) => continue,
+            (Some(Side::C(_)), _) => json!({"status": "no C there"}),
+            (_, Some(Side::C(_))) => json!({"status": "no C here"}),
+            _ => json!({"status": "no C"}), // on neither side
         };
         let mut row = row;
         row["name"] = json!(name);

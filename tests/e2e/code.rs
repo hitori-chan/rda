@@ -2480,6 +2480,9 @@ fn call_arguments() {
         ],
     );
     assert!(!o.err.contains("printf"), "{}", o.err);
+    // nor does a comparison leave it out, without C on both sides
+    let d = e.rows("diff fn main main --depth 1");
+    assert_eq!(col(&d, "name status"), ["relay no C"]);
     // two causes (ring's C dropped, and given up on in its time before):
     // one line says both, the most first; -v names each function
     e.ok(r#"py "import ida_name; f = ida_name.get_name_ea(0xFFFFFFFFFFFFFFFF, 'ring'); rda.ctext._cache['lines'].pop(f); D = rda.decomp; D.forget(); D._current_gave_up(); D._gave_up[f] = 10**9; 1""#);

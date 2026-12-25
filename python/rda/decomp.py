@@ -969,9 +969,10 @@ def render(ls_window, with_addr: bool, with_numbers: bool) -> str:
 
 def each(args: dict):
     """(row, entry, C) of each of `targets`: the row has its `name` and
-    `address`, or its `error` where there is no C. Once the slice's time is
-    up it stops, for each function has the command's time; `nth` is the
-    first target's place in the command's, and how many those are."""
+    `address`, or its `error` where there is no C (an `import` has none).
+    Once the slice's time is up it stops, for each function has the
+    command's time; `nth` is the first target's place in the command's, and
+    how many those are."""
     first, total = args.get("nth") or (1, len(args["targets"]))
     for i, t in enumerate(args["targets"]):
         if i and args.get("nth") and ctx.current().over():
@@ -988,6 +989,8 @@ def each(args: dict):
             if e.code == "decompile_timeout" and args.get("at"):
                 e.hint += f"; `rda dis {fmt.word(args['at'])} -C 8` reads the instructions there at once"
             r["error"] = e.msg.removeprefix(f"{r['name']}: ") + (f" ({e.hint})" if e.hint else "")
+            if (si := ida.seg(f)) is not None and ida.is_extern(si):
+                r["import"] = True  # it has none
             yield r, f, None
             continue
         yield r, f, cf
