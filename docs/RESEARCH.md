@@ -152,8 +152,8 @@ slots, read from the input file in 0.15 s.
   resolved to: no signature is left.
 
 **IDA 9.5's own references.** Its release notes say 92% of a whole
-kernelcache's authenticated calls resolve. Of AGXG15C's 4,778 sites
-(2026-11-15):
+kernelcache's authenticated calls resolve. Of AGXG15C's sites, which
+that day's rda counted as 4,778 (2026-11-15):
 
 | | IDA alone: sites, references | After rda's passes |
 |---|---|---|

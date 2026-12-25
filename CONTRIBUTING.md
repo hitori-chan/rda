@@ -36,6 +36,9 @@ cp tests/fixtures/shapes $S && cd $S && $RDA open shapes
 $RDA close                      # stops its IDA process
 ```
 
+`rda gui install` writes to IDA's own directory (`$IDAUSR`, else
+`~/.idapro`) all the same.
+
 ## Test
 
 ```sh
@@ -73,10 +76,10 @@ own. A fixture's source says how it was built. One file per subject:
 ### retruth
 
 [retruth](https://github.com/hitori-chan/retruth) is a suite rda shares
-with [gd](README.md#also-try): small C and C++ programs for 12 targets,
-for three of them as object files too, and questions about them whose
-answers come from the compiler, not from either tool. rda's known gaps
-are listed in it. Run it before a release:
+with [gd](README.md#also-try): small C, C++ and Rust programs for 12
+targets, for three of them as object files too, and questions about them
+whose answers come from the compiler, not from either tool. rda's known
+gaps are listed in it. Run it before a release:
 `RDA=/path/to/rda python -m retruth run rda`, in its folder.
 
 ### QA on real binaries

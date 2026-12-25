@@ -13,8 +13,8 @@ lets somebody else's file or program reach beyond the analysis:
 
 A crash, a hang or a wrong answer, also of a malformed file, is [an
 ordinary issue](https://github.com/hitori-chan/rda/issues/new/choose). A
-flaw in IDA itself goes to Hex-Rays, one in ida-nexus [to
-it](https://github.com/HexRaysSA/ida-nexus).
+flaw in IDA itself goes to Hex-Rays, one in ida-nexus to [its own
+project](https://github.com/HexRaysSA/ida-nexus).
 
 `rda py` and `rda batch` run what you give them, with your rights. Read a
 file of commands that somebody sent you before you run it: any line of it

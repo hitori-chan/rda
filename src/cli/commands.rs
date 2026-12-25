@@ -38,7 +38,7 @@ pub enum Commands {
     Open {
         /// A binary (its database goes to rda's store), an .i64, a kernelcache, a dyld shared
         /// cache's top-level file, or an alias of .rda.toml [default: -d's database, else the
-        /// workspace's default)
+        /// workspace's default]
         #[arg(value_name = "FILE")]
         file: Option<PathBuf>,
         /// A kernelcache's kext to load with the kernel and the kexts it links against

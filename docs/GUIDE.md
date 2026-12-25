@@ -610,8 +610,8 @@ rda find calls trace --args -f 'function ~ Executor'  # only those functions dec
 | a parameter of the calling function | its name (`a1`): `rda find calls THAT_FUNCTION --args` has what its callers pass |
 | anything else | the expression (`3 * a1 + 1`), cut at 120 characters |
 
-The first query decompiles the calling functions (55–60 s for 76 of
-them), later ones answer at once. A call Hex-Rays can't show gets the
+The first query decompiles the calling functions (about a minute for 76
+of them), later ones answer at once. A call Hex-Rays can't show gets the
 constants IDA's register tracker finds, with a note.
 
 ## Record what you learn

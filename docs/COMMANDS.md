@@ -313,8 +313,9 @@ rda dec FUNC... [[--lines A:B] [--grep RE] | --at ADDR | --case N] [-C N] [--add
   written as it is made. One with no C is left out, counted in the last
   line, its reason on stderr.
 - **Line numbers** are always those of the whole C, however much of it
-  is printed. Locals of one type share a line (`__int64 v5, v6,
-  result;`), but for those with a comment.
+  is printed; the lines that declare locals have none. Locals of one
+  type share a line (`__int64 v5, v6, result;`), but for those with a
+  comment.
 - **Missing code**: when the C leaves out instructions (Hex-Rays found
   them unreachable), a note says how many and where they start, and names
   the functions whose calls went with them.
@@ -1054,7 +1055,7 @@ kernelcaches, then `diff fn F --vs OTHER`.
 - Rows are sorted unmatched, then changed, least alike first.
 - Of two caches' databases, only the images they were opened for are
   matched. `-f 'image = X'` matches another, `-f "image ~ ''"` every one
-  (14 minutes for two of 26,000 functions; one kext takes 80 s).
+  (14 minutes for two of 27,000 functions; one kext takes 80 s).
 - The matches are kept until either database changes, so the next `diff
   prog`, `diff addr` or `export --for` on the pair answers at once.
 

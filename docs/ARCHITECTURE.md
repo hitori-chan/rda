@@ -655,9 +655,9 @@ Made on purpose; change them only with a reason.
 
 - **One name per command, with no aliases.** `rda str X` is no
   `rda str ls X`: a typo of `ls` would search for the typo.
-- **What a command prints doesn't depend on the terminal**, only on the
-  format. `dec` prints the whole function, since a cap's note goes
-  unseen in `| grep`.
+- **In one format, a command prints the same on a terminal and in a
+  pipe**, but for how many rows a list shows. `dec` prints the whole
+  function, since a cap's note goes unseen in `| grep`.
 - **A list over the database shows 100 rows on a terminal, and every row
   in a pipe**, where a cut would go unseen. Into a pipe the rows go in
   pages (100, 1,000, the rest; `cmds::List::pages`), and a page ends the

@@ -251,7 +251,7 @@ the C++ analysis sees the kernel's classes.
 ```mermaid
 flowchart LR
     KC[kernelcache] -->|once, about 3 min| K[(the kernel's database)]
-    K -->|copy, load the kext and its libraries, about 90 s| S[(AGXG15C's database)]
+    K -->|copy, load the kext and its libraries, about 2 min| S[(AGXG15C's database)]
     DSC[dyld shared cache] -->|once, about 5 s| H[(the header's database)]
     H -->|copy, load the images and libobjc, about 50 s| I[(BiometricSupport's database)]
 ```
@@ -284,8 +284,8 @@ BiometricSupport's is 273 MB.
 - **Input**: the top-level file, with its subcaches beside it (`.01`,
   `.25.dylddata`, … , `.symbols`), as `ipsw` extracts them. The store
   links to the subcaches, so the cache must stay where it is while
-  images are loaded. Databases already made answer without it, but for
-  what the last point here says.
+  images are loaded. Databases you have already made work without the
+  cache, but for what the last point here says.
 - **Rows carry `image`**: `BiometricSupport`, `libobjc.A`, or the stub
   or GOT region a row is in. An address in an image not loaded names it,
   for `--image`.

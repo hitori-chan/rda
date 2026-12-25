@@ -41,8 +41,7 @@ IDA is. Do this first.
 ## Install the binary
 
 Each [release](https://github.com/hitori-chan/rda/releases) has one for
-x86-64. It needs no library of the system's, so it runs on any
-distribution:
+x86-64. It is statically linked, so it runs on any distribution:
 
 ```sh
 uv tool install ida-nexus==0.15.0     # or: pipx install ida-nexus==0.15.0

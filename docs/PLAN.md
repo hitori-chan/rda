@@ -84,7 +84,7 @@ rda's calls alone, and goes once a release has the fix.
 | a query language (SQL), an MCP server | calls take 5 ms, so the shell is the join; an MCP server costs context and memory even unused |
 | ida-domain as rda's Python API | slower and incomplete, and one more API whose names are [guessed wrong](https://github.com/HexRaysSA/ida-nexus/pull/72) |
 | notes on stdout | stdout is the answer, for a program to read; `2>&1` gives both |
-| an output cap | a cut goes unseen in `\| grep`, and a cap [cost ida-nexus's users tokens](https://github.com/HexRaysSA/ida-nexus/issues/55) |
+| an output cap | a cut goes unseen in `\| grep`, and a cap [cost one user more tokens](https://github.com/HexRaysSA/ida-nexus/issues/55) than it saved |
 | a pass making the Rust literals IDA leaves out | the number beside an address is its length or [twice that and one](RESEARCH.md#rust-programs); nothing says which, and `find str` finds the text |
 | `rda help agents` | `rda --help` and `rda help COMMAND` say the same to everyone |
 | shorter rows (template arguments, `image=` left out) | they are little of the output, and a shortened name is no target |

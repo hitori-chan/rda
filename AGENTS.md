@@ -26,8 +26,8 @@ opens, and the work in it is kept.
 - Touch an IDA process rda didn't start, or a database someone else is
   using. Run rda, tests and QA on copies, with `XDG_DATA_HOME`,
   `XDG_CACHE_HOME`, `XDG_CONFIG_HOME` and `IDA_NEXUS_STATE_DIR` at
-  absolute scratch paths. Close and delete your scratch databases when
-  done.
+  absolute scratch paths, and `rda gui install` not at all: it writes to
+  `~/.idapro`. Close and delete your scratch databases when done.
 - Edit `~/.idapro/cfg/hexrays.cfg`: Hex-Rays options are set per process
   with `change_hexrays_config`.
 - Make the binary read the source tree: `build.rs` embeds the package.
