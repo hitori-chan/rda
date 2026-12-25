@@ -229,11 +229,12 @@ def _new_start(start: int, after: int) -> None:
     t = ida_typeinf.tinfo_t()
     typed = ida_nalt.get_tinfo(t, start)
     said = {rep: c for rep in (False, True) if (c := ida_funcs.get_func_cmt_ea(start, rep))}
-    if ida.func_start(after) == start:
+    more = ida.func_start(after) == start  # else `after` may be the next function's
+    if more:
         ida_funcs.set_func_start(start, after)
     ida_bytes.del_items(start, ida_bytes.DELIT_SIMPLE, after - start)
     ida_ua.create_insn(start)
-    if ida.func_start(after) == after:
+    if more and ida.func_start(after) == after:
         ida_funcs.set_func_start(after, start)
     if ida.func_start(start) != start:
         ida_funcs.add_func(start, end)

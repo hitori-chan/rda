@@ -399,6 +399,23 @@ fn a_patch_keeps_the_function_and_what_was_said_of_it() {
     assert_eq!(e.rows("undo --list").len(), steps);
 }
 
+/// A patch over all of a function's code: the function right behind it
+/// stays as it was, with what people said of it.
+#[test]
+fn a_patch_leaves_the_next_function_alone() {
+    let e = Env::new(&["hello2"]);
+    e.obj("open hello2");
+    e.ok("type apply add 'int (int left, int right)'");
+    e.ok("cmt set add 'about it' --kind func");
+    let next = || [e.ok("fn get add"), e.ok("dec add"), e.ok("dis add")];
+    let (before, said) = (next(), e.ok("export"));
+    e.ok("patch bytes frame_dummy b8"); // five bytes, to add+0xffffffff
+    assert_eq!(next(), before);
+    e.ok("patch rm frame_dummy");
+    assert_eq!(next(), before);
+    assert_eq!(e.ok("export"), said);
+}
+
 #[test]
 fn code_a_patch_took_away_comes_back() {
     let e = Env::new(&["hello2", "ends", "empty_base"]);
