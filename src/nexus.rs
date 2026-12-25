@@ -622,6 +622,13 @@ pub fn wait_analysis(inst: &Instance, lease: &str, op: &str, timeout: f64) -> Re
     })
 }
 
+/// What ida-nexus says of what it didn't do.
+fn refusal(body: &Json) -> String {
+    let error = body.get("error").unwrap_or(body);
+    let text = error.get("message").and_then(Json::as_str);
+    text.map_or_else(|| error.to_string(), str::to_string)
+}
+
 /// `POST /save_database`.
 pub fn save(inst: &Instance, lease: &str) -> Result<Json> {
     let r = inst.request(
@@ -633,10 +640,7 @@ pub fn save(inst: &Instance, lease: &str) -> Result<Json> {
     if r.body.get("ok").and_then(Json::as_bool) == Some(true) {
         return Ok(r.body.get("result").cloned().unwrap_or(Json::Null));
     }
-    Err(Error::Ida(format!(
-        "save: {}",
-        r.body.get("error").unwrap_or(&r.body)
-    )))
+    Err(Error::Ida(format!("save: {}", refusal(&r.body))))
 }
 
 /// `POST /shutdown_database`: the IDA process saves (or not) and exits.
@@ -685,10 +689,16 @@ pub fn shutdown(inst: &Instance, lease: &str, save: bool, patience: Duration) ->
             }
             return Err(Error::Leaving); // another close, or its idle exit
         }
-        return Err(Error::Ida(format!(
-            "close: {}",
-            r.body.get("error").unwrap_or(&r.body)
-        )));
+        if matches!(code, Some("instance_busy" | "instance_shared")) {
+            return Err(Error::Busy {
+                msg: format!(
+                    "another command was using the database for {}: it stays open",
+                    crate::worker::span(patience.as_secs_f64())
+                ),
+                tips: vec!["`rda status` shows what runs; close it when that ends".into()],
+            });
+        }
+        return Err(Error::Ida(format!("close: {}", refusal(&r.body))));
     }
 }
 
