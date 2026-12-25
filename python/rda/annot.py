@@ -599,11 +599,12 @@ def _untold(base: dict, unsure: int) -> list[str]:
     return out
 
 
-def _lvar_lines(moved=None) -> tuple[list[str | None], int]:
+def _lvar_lines(moved=None, told=c_of) -> tuple[list[str | None], int]:
     """Every local variable setting: names, types and comments, the variable named by
     where it lives (`x20@fffffe0008e2d7a4`), as dec's names may not be the
     same before the rename. `moved`: as another build's (`_Moved`), the
-    function by its address there; None for a setting it can't move. And
+    function by its address there; None for a setting it can't move.
+    `told`: a type as C. And
     how many there are that no line can tell: of functions Hex-Rays gives
     no C now, of variables the C no longer has; without Hex-Rays, which
     alone reads them, 1 if it has worked here."""
@@ -641,7 +642,7 @@ def _lvar_lines(moved=None) -> tuple[list[str | None], int]:
                     continue
                 var = f"{var.rsplit('@', 1)[0]}@{fmt.addr(at)}"
             if not info.type.empty():
-                out.append(_line("lvar", "retype", fn, var, c_of(info.type)))
+                out.append(_line("lvar", "retype", fn, var, told(info.type)))
             if info.name:
                 out.append(_line("lvar", "rename", fn, var, info.name))
             if info.cmt:
@@ -734,7 +735,15 @@ def lines(
             "this database has no baseline to compare with",
             "`rda export --fresh` compares with a fresh analysis of the input instead, and keeps it",
         )
-    settings, lost = _lvar_lines(moved)  # first: decompiling may add types
+    without = []  # what has a type that is deleted
+
+    def told(t: ida_typeinf.tinfo_t) -> str:
+        c = c_of(t)
+        if (left := cnames.gone(c)) != c:
+            without.append(left)
+        return left
+
+    settings, lost = _lvar_lines(moved, told)  # first: decompiling may add types
     read: list = []
     cur = snapshot(read)
     bases = {k: b.get(k, {}) for k in KINDS}
@@ -788,7 +797,7 @@ def lines(
                 continue
             if t.is_funcptr() and ida.is_extern(ida.seg(ea)):  # as a prototype: IDA reads a pointer's without names
                 t = t.get_pointed_object()
-            add("prototypes" if kind == "protos" else "data types", line("type", "apply", at(ea), c_of(t)))
+            add("prototypes" if kind == "protos" else "data types", line("type", "apply", at(ea), told(t)))
     for _, ea in by_address(gone["names"]):  # first: another address may have the name now
         if not names.has_symbol(ea) and not _was_text(ea):
             add("names", line("sym", "rm", at(ea)))
@@ -832,12 +841,27 @@ def lines(
     made = {n: _declared(n) for n in types}
     from .ltypes import _kind, find, sizeless
 
-    if broken := [n for n in types if _kind(find(n)) in ("struct", "union") and sizeless(n)]:
+    broken = [n for n in types if _kind(find(n)) in ("struct", "union") and sizeless(n)]
+    if whole := [n for n in broken if n in bases["types"]]:
+        for n in whole:
+            del made[n]
+            broken.remove(n)
+        some = ", ".join(whole[:3]) + (", …" if len(whole) > 3 else "")
+        ctx.note(
+            f"{some}: a type that was part of it is deleted; no line here deletes one, and a restore has them as the "
+            "file does"
+        )
+        gone["types"] = []
+    if broken:
         made |= {n: cnames.ahead(_kind(find(n)), n) for n in broken}  # IDA reads it back no other way
         some = ", ".join(broken[:3]) + (", …" if len(broken) > 3 else "")
         ctx.note(
             f"{some}: declared only, without members, as a type that was part of it is deleted (`rda type get`: `#N`)"
         )
+    without += [n for n in made if n not in broken and (c := one_line(n, find(n))) != cnames.gone(c)]
+    if without:
+        some = ", ".join(f"`{x}`" for x in without[:3]) + (", …" if len(without) > 3 else "")
+        ctx.note(f"{some}: `void *` or `_UNKNOWN` there is a type that is deleted")
     typed = [x for x in sections["rest"] if x.startswith(("type apply ", "lvar retype "))]
     needed = _named_in(idas, [*made.values(), *typed])
     for n, c in _in_order({**made, **needed}):

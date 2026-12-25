@@ -143,6 +143,8 @@ def c_text(name: str, t: ida_typeinf.tinfo_t, quoted: bool = False) -> str:
     that aren't C's in backquotes, for `type create` to take it back
     whatever they are."""
     text = t._print(name, _PRINT | (ida_typeinf.PRTYPE_QUOTE_NAMES if quoted else 0)) or ""
+    if t.is_enum() and t.is_signed():
+        text = _negative(t, text)
     if quoted:
         text = cnames.quoted(cnames.gone(text))
     lines = text.splitlines()
@@ -164,6 +166,17 @@ def c_text(name: str, t: ida_typeinf.tinfo_t, quoted: bool = False) -> str:
         if s.endswith("{"):
             depth += 1
     return fmt.text("\n".join(out))
+
+
+def _negative(t: ida_typeinf.tinfo_t, text: str) -> str:
+    """An enumeration's text with `-1` where IDA prints 0xFFFFFFFF, which
+    would come back as no negative number."""
+    members = ida_typeinf.enum_type_data_t()
+    if t.get_enum_details(members):
+        for m in members:
+            if m.value >> 63:
+                text = re.sub(rf"(?m)^(\s*`?{re.escape(m.name)}`? = )0x[0-9A-F]+", rf"\g<1>{m.value - (1 << 64)}", text)
+    return text
 
 
 def _row(name: str, t: ida_typeinf.tinfo_t) -> dict:
@@ -261,7 +274,9 @@ def _parse(t: ida_typeinf.tinfo_t, decl: str, flags: int = 0) -> str | None:
 
 def _make(text: str) -> bool:
     """The types that declarations (`quoted`) make; False: IDA can't parse
-    all of them."""
+    all of them, where it takes `this` in backquotes only, and a prototype's
+    parser never."""
+    text = cnames.this_quoted(text)
     quotes = ida_typeinf.HTI_QUOTED_NAMES if "`" in text else 0
     return ida_typeinf.parse_decls(None, text, None, ida_typeinf.HTI_DCL | quotes) == 0
 

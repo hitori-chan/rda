@@ -990,7 +990,7 @@ print('done')
 /// are C++'s words, or that point to one removed since.
 #[test]
 fn types_within_types_come_back() {
-    let e = Env::new(&["hello"]);
+    let e = Env::new(&["hello", "family.o"]);
     std::fs::copy(e.work().join("hello"), e.work().join("again")).unwrap();
     e.obj("open hello");
     e.obj("open again");
@@ -1012,6 +1012,10 @@ fn types_within_types_come_back() {
         "struct ` lead` { int q; };",
         "struct `U::$E9` { int q; }; struct `ns::$x::y` { int r; };",
         "struct Gone { int g; }; struct UsesGone { Gone *g; int n; };",
+        "struct UsesMore { Gone (*of)[4]; void (*put)(Gone); Gone (*get)(int, Gone *); };",
+        "enum Neg { NA = -1, NB = 2 }; struct Self { Self *next; };",
+        // its virtual table's functions take a `this`
+        "class Virt { public: int a; virtual void f(); char c; };",
     ];
     for c in of {
         assert!(!make(c).is_empty(), "{c}");
@@ -1061,6 +1065,7 @@ fn types_within_types_come_back() {
         make("struct Hs { int n; }; struct Of { Hs h; };"),
         ["Hs 4 true", "Of 4 -"]
     );
+    e.ok("type apply main 'int main(Gone *g, char **v)'");
     e.ok("type rm Gone");
 
     // `#pragma pack`, which is on no line of the structure's
@@ -1076,10 +1081,20 @@ fn types_within_types_come_back() {
     e.ok("py 'ida_typeinf.del_named_type(None, \"S\", ida_typeinf.NTF_TYPE)'");
 
     let o = e.run("export --out notes.rda");
-    has(&o.err, &["Cut: declared only, without members"]);
+    has(
+        &o.err,
+        &[
+            "Cut: declared only, without members",
+            "`void *` or `_UNKNOWN` there is a type that is deleted",
+        ],
+    );
     has(
         &e.file("notes.rda"),
-        &["struct UsesGone { /* 0x0 */ void *g; /* 0x8 */ int n; }"],
+        &[
+            "struct UsesGone { /* 0x0 */ void *g; /* 0x8 */ int n; }",
+            "void (*put)(_UNKNOWN);",
+            "'int(void *g, char **v)'",
+        ],
     );
     let replay = e.ok("-d again batch notes.rda");
     assert!(!replay.contains("error"), "{replay}");
@@ -1100,8 +1115,31 @@ fn types_within_types_come_back() {
         .iter()
         .filter(|l| !l.contains('#') && !l.starts_with("Cut "))
     {
-        assert!(now.contains(l), "{l} not in {now:#?}");
+        let l = l.replace("__hidden this", "__hidden"); // a name IDA doesn't read back
+        assert!(now.contains(&l), "{l} not in {now:#?}");
     }
+    has(&e.ok("-d again type get Neg"), &["NA = -1,"]);
+
+    // one of the file's own, that others have: a restore keeps them whole
+    std::fs::copy(e.work().join("family.o"), e.work().join("kin.o")).unwrap();
+    e.obj("open family.o");
+    e.obj("open kin.o --fresh");
+    let part = "IOServiceInterface";
+    e.fails(
+        &format!("-d family.o type rm {part}"),
+        1,
+        &["is part of IOService"],
+    );
+    e.ok(&format!(
+        "-d family.o py 'ida_typeinf.del_named_type(None, \"{part}\", ida_typeinf.NTF_TYPE)'"
+    ));
+    let o = e.run("-d family.o export --out kin.rda");
+    has(
+        &o.err,
+        &["IOService: a type that was part of it is deleted"],
+    );
+    e.ok("-d kin.o batch kin.rda");
+    has(&e.ok("-d kin.o type get IOService"), &[part]);
 }
 
 #[test]

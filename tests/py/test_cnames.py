@@ -91,6 +91,24 @@ class Words(unittest.TestCase):
             ["struct", "X", "Ring<Entry>", "r", "ns::Y", "y", "int", "n", "m"],
         )
 
+    def test_gone(self):
+        for text, want in [
+            ("#8 *next;", "void *next;"),
+            ("struct #8 **next;", "void **next;"),
+            ("#8 (*pa)[4]; void (*v)(#8);", "_UNKNOWN (*pa)[4]; void (*v)(_UNKNOWN);"),
+            ("int(#10 *p, char **v)", "int(void *p, char **v)"),
+            ("int a; /* #8 of */", "int a; /* #8 of */"),
+        ]:
+            self.assertEqual(cnames.gone(text), want)
+
+    def test_this(self):
+        for text, want in [
+            ("void (*f)(X *this, int);", "void (*f)(X *`this`, int);"),
+            ("int thisOffset; /* this */", "int thisOffset; /* this */"),
+            ("X *`this`", "X *`this`"),
+        ]:
+            self.assertEqual(cnames.this_quoted(text), want)
+
     def test_types_in(self):
         for decl, want in (
             ("int main(argc_t n, struct foo *p, bar);", ["int", "argc_t", "struct", "foo", "bar"]),

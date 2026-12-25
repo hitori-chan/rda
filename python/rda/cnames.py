@@ -62,14 +62,15 @@ def ahead(kind: str, name: str) -> str:
 
 
 _GONE = re.compile(
-    rf"(?P<aside>{_QUOTED}|/\*.*?\*/|//[^\n]*)|(?<![\w$])(?:(?:struct|union|enum)\s+)?#\d+(?=\s*\*)", re.S
+    rf"(?P<aside>{_QUOTED}|/\*.*?\*/|//[^\n]*)|(?<![\w$])(?:(?:struct|union|enum)\s+)?#\d+(?P<to>\s*\*)?", re.S
 )
 
 
 def gone(text: str) -> str:
-    """`text` with `void` for a type that was deleted, which IDA prints as
-    its number (`#8 *next`)."""
-    return _GONE.sub(lambda m: m[0] if m["aside"] else "void", text)
+    """`text` with `void *` for a pointer to a type that was deleted, which
+    IDA prints as its number (`#8 *next`), and `_UNKNOWN` for one elsewhere
+    (`void (*free)(#8)`)."""
+    return _GONE.sub(lambda m: m[0] if m["aside"] else f"void{m['to']}" if m["to"] else "_UNKNOWN", text)
 
 
 def bare(name: str) -> str:
@@ -110,6 +111,14 @@ def quoted(text: str, spelling=lambda name: name) -> str:
             out += [text[last:a], quote(name)]
             last = b
     return "".join(out) + text[last:]
+
+
+def this_quoted(text: str) -> str:
+    """`text` with a parameter `this` in backquotes."""
+    for kind, a, b in reversed(list(_tokens(text))):
+        if kind == "name" and text[a:b] == "this":
+            text = f"{text[:a]}`this`{text[b:]}"
+    return text
 
 
 def unquoted(text: str) -> str:

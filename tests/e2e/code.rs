@@ -1483,7 +1483,7 @@ fn linuxs_own_types() {
         &[
             "SERVED = 0x7,",
             "SERVED_2 = 0x2,",
-            "BROKEN = 0xFFFFFFFF,",
+            "BROKEN = -1,",
             "HIGH = 0x100000000LL,",
         ],
     );
