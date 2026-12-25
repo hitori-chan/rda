@@ -1393,3 +1393,42 @@ fn a_command_waits_for_what_its_own_call_left() {
         ],
     );
 }
+
+/// Two commands on a new file, the second as the first one's IDA has begun
+/// to make the database, in a data folder reached through a link: one IDA
+/// process answers both.
+#[test]
+fn two_first_commands_share_one_process() {
+    let e = Env::new(&["hello"]);
+    let top = e.dir.path();
+    std::os::unix::fs::symlink("data", top.join("linked")).unwrap();
+    let start = || {
+        let mut c = e.cmd("-d hello fn ls compute");
+        c.env("XDG_DATA_HOME", top.join("linked"))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        c.spawn().unwrap()
+    };
+    let mut first = start();
+    let made = || {
+        let Ok(folders) = std::fs::read_dir(top.join("data/rda/db")) else {
+            return false;
+        };
+        folders
+            .flatten()
+            .any(|d| d.path().join("hello.id0").exists())
+    };
+    while !made() {
+        assert!(first.try_wait().unwrap().is_none(), "no database made");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let second = start();
+    for child in [second, first] {
+        let o = child.wait_with_output().unwrap();
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(o.status.success(), "{err}");
+        has(&String::from_utf8_lossy(&o.stdout), &["\"compute\""]);
+        assert!(!err.contains("died"), "{err}");
+    }
+    assert_eq!(e.rows("status").len(), 1);
+}

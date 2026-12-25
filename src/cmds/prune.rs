@@ -214,6 +214,14 @@ fn sweep(
                 own
             }
         } else {
+            // it may have been opened since the list was made
+            let _claim = match open::free(idb) {
+                Ok(c) => c,
+                Err(e) => {
+                    kept.push(format!("kept {name} ({why}): {e}"));
+                    continue;
+                }
+            };
             let input = store::input_of(idb).map(|i| i.path);
             let freed = store::remove_idb(idb)?;
             store::log_deleted("database", idb, input.as_deref(), freed, why);

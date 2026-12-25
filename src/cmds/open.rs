@@ -103,7 +103,9 @@ fn load_images(app: &App, db: &Db, base: &Db, set: &[String], no_recover: bool) 
                 r => matches!(r, Ok(None)),
             }
         {
+            let claim = free(&base.idb)?;
             let dir = store::move_aside(&base.idb, "replaced")?;
+            drop(claim);
             session::note(
                 quiet,
                 &format!(
@@ -139,7 +141,9 @@ fn load_images(app: &App, db: &Db, base: &Db, set: &[String], no_recover: bool) 
     }
     if db.idb.is_file() {
         // a build that was killed: half a database, unless someone went on with it
+        let claim = free(&db.idb)?;
         let dir = store::move_aside(&db.idb, "replaced")?;
+        drop(claim);
         session::note(
             quiet,
             &format!(
@@ -484,8 +488,9 @@ pub fn open(
                     .map_or_else(|| "DB".into(), session::shell_word)
             )));
         }
-        not_held(&db.idb)?;
+        let claim = free(&db.idb)?;
         let dir = store::move_aside(&db.idb, "replaced")?;
+        drop(claim);
         session::note(
             app.cli.quiet,
             &format!(
@@ -522,7 +527,7 @@ pub fn open(
             }
             // no new database: the old one is the database again
             if let Some(dir) = &replaced
-                && nexus::find(&db.idb).is_ok_and(|i| i.is_none())
+                && let Ok(_claim) = free(&db.idb)
                 && store::put_back(&db.idb, dir)
             {
                 session::note(app.cli.quiet, "the old database is back in its place");
@@ -702,6 +707,25 @@ pub fn open(
         json!((t0.elapsed().as_secs_f64() * 10.0).round() / 10.0),
     );
     object(app, &Json::Object(row))
+}
+
+/// The claim to move or delete a database's files, refused while an IDA
+/// process has it open or another rda is opening it.
+pub fn free(idb: &Path) -> Result<nexus::Claim> {
+    let Some(claim) = nexus::try_claim(idb)? else {
+        return Err(Error::Usage(format!(
+            "another rda is opening {}: try again once it has",
+            idb.display()
+        )));
+    };
+    if nexus::find(idb)?.is_some() {
+        return Err(Error::Usage(format!(
+            "{} is open in IDA: close it first",
+            idb.display()
+        )));
+    }
+    not_held(idb)?;
+    Ok(claim)
 }
 
 /// Refuse to move or delete a database an IDA process rda can't reach has
@@ -1072,7 +1096,9 @@ pub fn rm(app: &App, names: &[String], force: bool) -> Result<String> {
             );
         }
         let input = store::input_of(&db.idb).map(|i| i.path);
+        let claim = free(&db.idb)?;
         let freed = store::remove_idb(&db.idb)?;
+        drop(claim);
         let why = if force { "rda rm --force" } else { "rda rm" };
         store::log_deleted("database", &db.idb, input.as_deref(), freed, why);
         let _ = std::fs::remove_file(map_path(&db.idb));

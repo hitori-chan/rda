@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
 
 use rda::workspace::{self, Default, Entry, Workspace};
-use rda::{background, dsc, kc, store};
+use rda::{background, dsc, kc, nexus, store};
 
 /// This test binary's own store, cache and settings.
 fn home() -> &'static Path {
@@ -387,4 +387,53 @@ fn rm_forgets_no_alias_whose_file_it_cannot_read() {
         "{out}"
     );
     assert!(!aliases.exists()); // nothing left in it
+}
+
+/// IDA makes a new database's files before it locks them: only the claim of
+/// the rda that started it says that they are in use.
+#[test]
+fn a_database_another_rda_is_opening_is_left_alone() {
+    let d = dir("claimed");
+    let shared = stored(&d, "prog", "a program opened elsewhere");
+    // in a store of its own: a prune looks at all there is
+    let data = d.join("data");
+    let idb = data.join(shared.strip_prefix(home().join("data")).unwrap());
+    fs::create_dir_all(idb.parent().unwrap()).unwrap();
+    fs::copy(d.join("prog"), idb.with_file_name("prog")).unwrap();
+    fs::write(&idb, "a save").unwrap();
+    let id0 = idb.with_extension("id0");
+    fs::write(&id0, "just made").unwrap();
+    let run = |args: &[&str]| {
+        let mut c = rda(&d, args);
+        let o = c.env("XDG_DATA_HOME", &data).output().unwrap();
+        let err = String::from_utf8(o.stderr).unwrap();
+        (o.status.success(), err)
+    };
+    let claim = nexus::try_claim(&idb).unwrap().unwrap();
+    assert!(nexus::try_claim(&idb).unwrap().is_none());
+    let (done, err) = run(&["rm", "prog", "--force"]);
+    assert!(!done && err.contains("another rda is opening"), "{err}");
+    fs::remove_file(d.join("prog")).unwrap();
+    let (done, err) = run(&["prune", "--gone", "--force", "--yes"]);
+    assert!(done && err.contains("another rda is opening"), "{err}");
+    assert!(idb.exists() && id0.exists());
+    drop(claim);
+    let (done, err) = run(&["prune", "--gone", "--force", "--yes"]);
+    assert!(done, "{err}");
+    assert!(!idb.exists() && !id0.exists());
+}
+
+/// ida-nexus resolves the links of a path whose file isn't there yet.
+#[test]
+fn a_new_databases_key_stays_once_it_is_made() {
+    let d = dir("linked");
+    fs::create_dir(d.join("disk")).unwrap();
+    std::os::unix::fs::symlink("disk", d.join("data")).unwrap();
+    let idb = d.join("data/prog-1/prog.i64");
+    let new = nexus::idb_key(&idb);
+    fs::create_dir(d.join("disk/prog-1")).unwrap();
+    assert_eq!(new, nexus::idb_key(&idb));
+    fs::write(&idb, "a save").unwrap();
+    assert_eq!(new, nexus::idb_key(&idb));
+    assert_eq!(new, nexus::idb_key(&d.join("disk/prog-1/prog.i64")));
 }

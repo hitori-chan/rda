@@ -44,10 +44,23 @@ pub fn log_dir() -> PathBuf {
 }
 
 /// ida-nexus's key for a database: the first 16 hex digits of the SHA-256
-/// of its canonical path.
+/// of its canonical path. A new one's file is not there yet: its folder's
+/// links are followed all the same, or the key would change once it is.
 #[must_use]
 pub fn idb_key(path: &Path) -> String {
-    let canon = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let canon = path
+        .ancestors()
+        .find_map(|dir| {
+            let real = fs::canonicalize(dir).ok()?;
+            let rest = path.strip_prefix(dir).ok()?;
+            // joined with nothing, a file's path would end in a slash
+            Some(if rest.as_os_str().is_empty() {
+                real
+            } else {
+                real.join(rest)
+            })
+        })
+        .unwrap_or_else(|| path.to_path_buf());
     let d = Sha256::digest(canon.to_string_lossy().as_bytes());
     crate::hex::encode(&d[..8])
 }
@@ -670,13 +683,64 @@ pub fn cancel(inst: &Instance, lease: &str, op: &str) {
     );
 }
 
+/// One rda's right to start an IDA process on a database, and to move or
+/// delete its files. IDA makes the files before it locks them, and serves
+/// no one until it has read them: for seconds nothing else tells that they
+/// are in use. It ends with the value.
+pub struct Claim {
+    _file: File,
+}
+
+/// The claim on `idb`; None: another rda has it.
+pub fn try_claim(idb: &Path) -> Result<Option<Claim>> {
+    let dir = state_dir().join("spawn");
+    fs::create_dir_all(&dir).map_err(|e| Error::Ida(format!("create {}: {e}", dir.display())))?;
+    let path = dir.join(format!("{}.lock", idb_key(idb)));
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .map_err(|e| Error::Ida(format!("open {}: {e}", path.display())))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(Claim { _file: file })),
+        Err(fs::TryLockError::WouldBlock) => Ok(None),
+        Err(fs::TryLockError::Error(e)) => Err(Error::Ida(format!("lock {}: {e}", path.display()))),
+    }
+}
+
+/// The claim on `idb`, once the rda that has it is done: it is opening it.
+pub fn claim(idb: &Path, quiet: bool) -> Result<Claim> {
+    let t0 = Instant::now();
+    let mut told = false;
+    loop {
+        if let Some(c) = try_claim(idb)? {
+            return Ok(c);
+        }
+        if crate::interrupt::requested() {
+            return Err(Error::Interrupted);
+        }
+        if !told && t0.elapsed() >= WAITING {
+            told = true;
+            crate::session::note(
+                quiet,
+                &format!("another rda is opening {}: waiting for it", idb.display()),
+            );
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Waiting for another rda is said after this.
+const WAITING: Duration = Duration::from_secs(3);
+
 /// Start `ida-nexus worker` on `input` (a binary, or an `.i64`) and wait
 /// until it answers: as long as it works at it (a swapping machine takes
-/// minutes), until it has done nothing for `wait`. One spawner per
-/// database: the spawn lock serializes two rda processes racing to open
-/// it, and the second finds the first's worker. `switches`: IDA's
+/// minutes), until it has done nothing for `wait`. The caller has the
+/// claim on `idb`, and found no process on it since. `switches`: IDA's
 /// command-line switches (`-T…`).
 pub fn spawn(
+    _claim: &Claim,
     nexus: &Path,
     input: &Path,
     idb: &Path,
@@ -684,21 +748,6 @@ pub fn spawn(
     wait: Duration,
     quiet: bool,
 ) -> Result<Instance> {
-    let dir = state_dir().join("spawn");
-    fs::create_dir_all(&dir).map_err(|e| Error::Ida(format!("create {}: {e}", dir.display())))?;
-    let lock_path = dir.join(format!("{}.lock", idb_key(idb)));
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(&lock_path)
-        .map_err(|e| Error::Ida(format!("open {}: {e}", lock_path.display())))?;
-    // released when `lock` drops
-    lock.lock()
-        .map_err(|e| Error::Ida(format!("lock {}: {e}", lock_path.display())))?;
-    if let Some(i) = find(idb)? {
-        return Ok(i);
-    }
     let suffix = random_suffix()?;
     let mut cmd = Command::new(nexus);
     cmd.arg("worker").arg(input).args([

@@ -627,12 +627,18 @@ impl Session {
     fn reach(db: &Db, opts: Opts, may_spawn: bool) -> Result<Session> {
         interrupt::install();
         let t0 = Instant::now();
-        let (inst, spawned) = match nexus::find(&db.idb)? {
-            Some(i) => (i, false),
-            None if !may_spawn => {
+        let mut found = nexus::find(&db.idb)?;
+        let mut claim = None; // until its process answers
+        if found.is_none() && may_spawn {
+            claim = Some(nexus::claim(&db.idb, opts.quiet)?);
+            found = nexus::find(&db.idb)?; // another rda's, started meanwhile
+        }
+        let (inst, spawned) = match (found, &claim) {
+            (Some(i), _) => (i, false),
+            (None, None) => {
                 return Err(Error::Ida(format!("{} is not open", db.idb.display())));
             }
-            None => {
+            (None, Some(claim)) => {
                 let fresh = !db.exists();
                 if fresh {
                     if opts.load.is_empty()
@@ -689,7 +695,8 @@ impl Session {
                 let since = SystemTime::now();
                 let spawn = || {
                     let (wait, quiet) = (opts.spawn_wait, opts.quiet);
-                    let r = nexus::spawn(&opts.nexus, input, &db.idb, &switches, wait, quiet);
+                    let r =
+                        nexus::spawn(claim, &opts.nexus, input, &db.idb, &switches, wait, quiet);
                     if matches!(r, Err(Error::NotReady(_) | Error::Interrupted)) {
                         // stopped as it read the save: what it unpacked goes
                         store::drop_unpacked(&db.idb, since);
@@ -713,6 +720,7 @@ impl Session {
                 (i, true)
             }
         };
+        drop(claim);
         let keepalive = u32::try_from(opts.idle.min(3600)).unwrap_or(3600);
         let mut watcher = Watcher::new(
             &inst,
@@ -1486,7 +1494,11 @@ fn stop_process(db: &Db, opts: &Opts, inst: &Instance, save: bool) -> Result<Str
         )));
     }
     worker::forget(inst.pid);
-    let aside = store::crashed_aside(&db.idb)?;
+    // another rda, opening it already, has set them aside itself
+    let aside = match nexus::try_claim(&db.idb)? {
+        Some(_claim) => store::crashed_aside(&db.idb)?,
+        None => None,
+    };
     let last = before.map_or_else(
         || "it has no save yet".into(),
         |t| {
