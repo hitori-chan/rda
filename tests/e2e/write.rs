@@ -1040,6 +1040,44 @@ for h in u.Heads():
     }
 }
 
+/// As above, step by step: with a jump table, whose targets IDA makes code
+/// by itself, and with the patches removed in the order they came.
+#[test]
+fn what_a_patch_and_a_prototype_cut_off_comes_back() {
+    let e = Env::new(&["noret_switch.o"]);
+    e.obj("open noret_switch.o");
+    let run = |lines: &str| {
+        let r = e.input("batch", lines);
+        assert_eq!(r.code, 0, "{}", r.err);
+    };
+
+    // the instruction after the patched one, while another patch is in
+    let was = e.rows("dis pick0 -o jsonl");
+    run("patch bytes pick0+0x30 90
+patch bytes twice0+0x1c 90
+type apply stop0 'void __noreturn f(int n)'
+patch rm pick0+0x30
+patch rm twice0+0x1c
+");
+    let code = |rows: &[Json]| -> Vec<String> {
+        rows.iter()
+            .map(|r| format!("{} {}", r["address"], r["bytes"]))
+            .collect()
+    };
+    assert_eq!(code(&e.rows("dis pick0 -o jsonl")), code(&was));
+
+    // what Hex-Rays guessed while another patch was in
+    let was = e.ok("dec pick1");
+    has(&was, &["__int64 __fastcall pick1(int a1)"]);
+    run("patch nop pick1+0x5e
+patch bytes tail1+0xc cc
+patch rm pick1+0x5e
+dec tail1 pick1
+patch rm tail1+0xc
+");
+    assert_eq!(e.ok("dec pick1"), was);
+}
+
 #[test]
 fn a_far_return_is_gone_with_its_patch() {
     // `retf`: IDA calls the function far, and the one that jumps there

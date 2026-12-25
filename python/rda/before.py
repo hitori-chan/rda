@@ -920,7 +920,8 @@ class Before(ida_idp.IDB_Hooks):
                 f = _later.at[key]
                 later.setdefault(f, dict(_later.of[f])).pop(key)
             notes = new.setdefault(patch, dict(_notes.of.get(patch, {})))
-            if key in self.given or same and not own:
+            guess = key[0] == GUESS and self.patches  # another one may be why of the next
+            if key in self.given and not guess or same and not own:
                 notes.pop(key, None)
             else:
                 notes[key] = [before, since, had[2] if had is not None else int(key in self.persons)]
@@ -1070,13 +1071,25 @@ class _Later(ida_idp.IDB_Hooks):
     def see(self, ea: int) -> None:
         """The item at `ea` is about to go."""
         end = ea + ida_bytes.get_item_size(ea)
+        self._see_noted(ea, end)
         if (parts := _first(self.seen, ea, end)) and parts[0][0] == ea:  # else one that was made meanwhile
             self.facts.setdefault((ITEM, ea), item(ea, end))
+
+    def _see_noted(self, start: int, end: int) -> None:
+        """Items there were in [start, end) before a patch: inside another
+        one now, or nothing."""
+        for notes in (_notes, _later):
+            for ea, _ in notes.items[bisect.bisect_left(notes.items, (start,)) :]:
+                if ea >= end:
+                    break
+                if (note := notes.get((ITEM, ea))) is not None:
+                    self.facts.setdefault((ITEM, ea), value((ITEM, ea), note[0]))
 
     def make_code(self, insn):
         return self.make_data(insn.ea, 0, 0, insn.size)
 
     def make_data(self, ea, flags, tid, size):
+        self._see_noted(ea, ea + size)
         _first(self.seen, ea, ea + size)
         return 0
 
@@ -1133,6 +1146,8 @@ def later(command: bool = False):
     if now[0] is not None or _noting[0] or ida.node(NODE) is None or not (patches := _patches()):
         yield
         return
+    _notes.read()
+    _later.read()
     _watch[:] = _watch or [_Later()]
     _watch[0].facts.clear()
     _watch[0].frames.clear()
@@ -1163,8 +1178,6 @@ def _note_later(facts: dict[Key, object], stacks: dict, patches: list[int]) -> N
     """Notes those of functions that a patch may be why of: it is in them,
     or in one that they call, or changed what is said of that; and is what
     changed one that is noted. Not what people said since."""
-    _notes.read()
-    _later.read()
     cut = {f: (ida.func_end(f), end) for (kind, f), end in facts.items() if kind == END and end is not None}
     cut = {f: (now, end) for f, (now, end) in cut.items() if now is not None and now < end}
     patched = {g for at in patches for g in ida.holders(at)}
