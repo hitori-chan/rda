@@ -2186,6 +2186,7 @@ fn patch_asm() {
         ("inc eax", "ffc0"),
         ("call compute; mov eax, [r9]", "e8c4ffffff418b01"),
         ("jmp short main", "ebfe"),
+        ("lock cmpxchg [rdi], edx; rep movsb", "f00fb117f3a4"),
     ] {
         assert_eq!(asm("hello", "main", code), format!("{bytes} {code}"));
     }

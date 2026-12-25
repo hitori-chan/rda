@@ -13,6 +13,7 @@ from . import codeindex, ctx, err, fmt, ida, names, target
 from .registry import command
 
 MAX_OPS = 8
+PREFIXES = {"rep", "repe", "repne", "repz", "repnz", "lock", "bnd", "notrack", "xacquire", "xrelease"}  # x86's
 
 
 def instruction(ea: int) -> tuple[str, list[str]]:
@@ -27,13 +28,16 @@ def instruction(ea: int) -> tuple[str, list[str]]:
         if o.startswith("="):
             o = codeindex.variable(ea, i) or o  # `LDR X8, =0` loading a variable: its name
         ops.append(_hex(fmt.text(names.unmangled(o))))
-    line = codeindex.text(ea)
+    line, before = codeindex.text(ea), ""
     head, _, rest = line.partition(" ")
+    while head.lower() in PREFIXES and head.lower() != mnemonic.lower():
+        line, before = rest, f"{before}{head} "
+        head, _, rest = line.partition(" ")
     if head.lower() == mnemonic.lower() and codeindex.normal(line) != codeindex.normal(" ".join([head, *ops])):
         # IDA's line names what its operands don't (a system register),
         # and leaves out what they add (`RET X30`): `find insn` reads it
         ops = [fmt.text(o) for o in _split(rest)]
-    return mnemonic, ops
+    return before + mnemonic, ops
 
 
 def insn_row(ea: int) -> dict:
