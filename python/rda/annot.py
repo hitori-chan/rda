@@ -489,7 +489,7 @@ def settle() -> None:
 # -- the commands that make the differences
 
 
-_SAFE = re.compile(r"^(?!~)[\w.:~+\-@/,%]+$")  # nothing a shell reads specially: `$`, `<`, `(`, `*`, `[`, a leading `~`
+_SAFE = re.compile(r"(?!~)[\w.:~+\-@/,%]+\Z")  # nothing a shell reads specially: `$`, `<`, `(`, `*`, `[`, a leading `~`
 
 
 def quote(s: str) -> str:

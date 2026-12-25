@@ -1022,6 +1022,7 @@ fn export_and_restore() {
         r"cmt set main $'line one\nline \'two\''",
         "cmt set compute 'the math' --kind func",
         "cmt set add_two -- '-- TODO'", // no option
+        r"cmt set 0x401142 $'last\n'",
     ] {
         e.ok(w);
     }
@@ -1082,7 +1083,7 @@ fn export_and_restore() {
     ]);
     has(
         &e.ok("export --out notes.rda"),
-        &["1 patch, 2 types", "1 name, 3 comments, 1 variable, 2 tags"],
+        &["1 patch, 2 types", "1 name, 4 comments, 1 variable, 2 tags"],
     );
     let text = e.file("notes.rda");
     has(
@@ -1229,7 +1230,7 @@ fn export_and_restore() {
         "-d b export --out b.rda",
         2,
         &[
-            "b.rda holds 12 settings this database lacks (",
+            "b.rda holds 13 settings this database lacks (",
             "`rda -d b batch b.rda --keep-going` puts them back, then export; \
              --force writes the export without them",
         ],
