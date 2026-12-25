@@ -59,9 +59,22 @@ def lookup(t: str | int) -> int | None:
     if m:
         base = lookup(m.group(1))
         if base is not None:
-            off = parse_int(m.group(3))
-            return base + off if m.group(2) == "+" else base - off
+            return _away(base, m, t)
     return None
+
+
+def _away(base: int, m: re.Match, t: str) -> int:
+    """The address `m` (_OFF) of `t` says, from `base`."""
+    off = parse_int(m.group(3))
+    ea = base + off if m.group(2) == "+" else base - off
+    if not 0 <= ea < 1 << 64:
+        raise _beyond(t)
+    return ea
+
+
+def _beyond(t: str) -> err.Err:
+    """IDA's functions raise a TypeError for such a number."""
+    return err.bad_args(f"{t} is no address: it doesn't fit in 64 bits")
 
 
 def in_undefined(t: str) -> tuple[int, int] | None:
@@ -87,9 +100,7 @@ def resolve(t: str | int, *, fuzzy: bool = True) -> int:
         return ea
     m = _OFF.match(t)
     if m:
-        base = resolve(m.group(1), fuzzy=fuzzy)
-        off = parse_int(m.group(3))
-        return base + off if m.group(2) == "+" else base - off
+        return _away(resolve(m.group(1), fuzzy=fuzzy), m, t)
     _no_method(t)
     if fuzzy and len(t) >= 3 and any(c.isalpha() for c in t):
         low = t.lower()
@@ -196,7 +207,7 @@ def _address(v: int, t: str, widen: bool = False) -> int:
     ones mapped only as a decimal number (a shell's `$((…))` prints
     decimal) get a note saying so. (Those can't widen: a decimal number
     mapped past 2^32 has 10 digits, past 2^32 read as hex.)"""
-    if ida.mapped(v):
+    if v >> 64 == 0 and ida.mapped(v):
         return v
     if t.isdigit() and t.isascii() and (d := int(t)) != v and ida.mapped(d):
         ctx.note(
@@ -204,6 +215,8 @@ def _address(v: int, t: str, widen: bool = False) -> int:
             f"{fmt.addr(d)} ({names.loc(d)}); a shell's $((…)) prints decimal: write {fmt.addr(d)}, "
             "or let rda add (ADDR+0x10, ADDR-8)"
         )
+    if v >> 64:
+        raise _beyond(t)
     full = _widen(v)
     if full is not None:
         if widen:

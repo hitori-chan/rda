@@ -266,7 +266,10 @@ def _value(text: str) -> int:
         v = int(t.lstrip("-"), 16) if t.lstrip("-").lower().startswith("0x") else int(t.lstrip("-"), 10)
     except ValueError:
         raise err.bad_args(f"bad value {text!r}", "hex (0x85930c04) or decimal (-8)") from None
-    return -v if neg else v
+    v = -v if neg else v
+    if not -(1 << 63) <= v < (1 << 64):
+        raise err.bad_args(f"{text.strip()} does not fit in 64 bits")
+    return v
 
 
 def _size(value: int, given) -> int:

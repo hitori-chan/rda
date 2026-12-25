@@ -430,6 +430,14 @@ fn elf_data_and_search() {
     let small = e.run("find const 0x15 --halves --count");
     has(&small.err, &["so the value itself was looked for"]);
     assert_eq!(small.out, e.ok("find const 0x15 --count"));
+    // more than 64 bits is no value, address or offset, not their low 64
+    let wide = "0x10000000000000015 does not fit in 64 bits";
+    e.fails("find const 0x10000000000000015", 2, &[wide]);
+    for a in ["0x100000000004011a1", "main+0xffffffffffffffff"] {
+        let why = " is no address: it doesn't fit in 64 bits";
+        e.fails(&format!("fn get {a}"), 2, &[why]);
+        e.fails(&format!("xref to {a}"), 2, &[why]);
+    }
     // in data, a value's bytes count at its alignment: "e2e-" inside the
     // marker string, at an odd address, is a coincidence
     let odd = e.run("find const 0x2d653265");

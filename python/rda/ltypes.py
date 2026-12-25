@@ -435,9 +435,12 @@ def type_rm(args: dict) -> dict:
 def _offset(v) -> int:
     s = str(v).strip()
     try:
-        return int(s, 16) if s.lower().startswith("0x") else int(s, 10)
+        off = int(s, 16) if s.lower().startswith("0x") else int(s, 10)
     except ValueError:
         raise err.bad_args(f"bad offset {v!r}", "0x550 or 1360") from None
+    if not 0 <= off < 1 << 60:  # in bits, 64 of them
+        raise err.bad_args(f"no structure has an offset {s}")
+    return off
 
 
 def parse_type(decl: str) -> ida_typeinf.tinfo_t:
