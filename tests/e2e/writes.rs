@@ -431,6 +431,21 @@ fn a_patch_reads_no_code_past_its_jump() {
     assert_eq!((code(), e.obj("fn get 0x2080")), (before, stub));
 }
 
+/// The first instruction of a function that others jump to: IDA calls it
+/// far as its start moves, and Hex-Rays then finds its frame wrong.
+#[test]
+fn a_function_has_its_c_after_a_patch_at_its_start() {
+    let e = Env::new(&["shapes"]);
+    e.obj("open shapes");
+    for f in ["0x2910", "0x2ad0"] {
+        let c = e.ok(&format!("dec {f}"));
+        e.ok(&format!("patch nop {f} -n 2"));
+        e.ok(&format!("dec {f}"));
+        e.ok(&format!("patch rm {f}"));
+        assert_eq!(e.ok(&format!("dec {f}")), c);
+    }
+}
+
 /// What Hex-Rays guessed of a function is no one's prototype: it goes with
 /// the code it came from.
 #[test]

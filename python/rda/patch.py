@@ -117,6 +117,7 @@ def _redo_code(ea: int, size: int, back: bool = False) -> None:
     start = h
     f, after = ida.func_start(ea), ida_bytes.get_item_end(end - 1)
     stack, frame = _stack(f, after), _frame(f)[1] if f is not None else {}
+    far = _is_far(f)
     with hooks.analysis():
         while h < end:
             h = _decode(h, end, was, noted, back) if _readable(h, was) else ida_bytes.get_item_end(h)
@@ -124,6 +125,8 @@ def _redo_code(ea: int, size: int, back: bool = False) -> None:
         now = _stack(f, after)
         if now != stack and None not in (stack, now):
             _new_frame(f, frame, now - stack)
+        if f is not None and ida.func_start(f) == f:
+            _right_frame(f, frame, far)
         if f is not None and _guessed(f):  # from the code before
             ida_nalt.del_tinfo(f)
     for b, kind, text in noted:
@@ -188,6 +191,11 @@ def _stack(f: int | None, ea: int) -> int | None:
     return ida_frame.get_func_spd(f, ea)
 
 
+def _is_far(f: int | None) -> bool:
+    """The function at `f` returns to another code segment, by its flags."""
+    return f is not None and ida.func_start(f) == f and bool(ida_funcs.get_func_flags(f) & ida_funcs.FUNC_FAR)
+
+
 def _guessed(f: int) -> bool:
     """The function at `f` has the prototype the decompiler gave it."""
     return bool(ida_nalt.get_aflags(f) & ida_nalt.AFL_HR_GUESSED_FUNC) and not ida_nalt.is_userti(f)
@@ -221,6 +229,18 @@ def _new_frame(f: int, old: dict[int, tuple[int, str]], moved: int) -> None:
             if _PLACED.match(given):
                 t.rename_udm(i, name)
                 break
+
+
+def _right_frame(f: int, old: dict[int, tuple[int, str]], far: bool) -> None:
+    """The function at `f` far only if it was: IDA may call it so as its
+    start moves, and its frame has another return address then, or there is
+    nothing in it. Hex-Rays gives no C with such a frame."""
+    if _is_far(f) != far:
+        ida_funcs.set_func_flag(f, ida_funcs.FUNC_FAR, far)
+        _new_frame(f, old, 0)
+        ida_funcs.set_func_flag(f, ida_funcs.FUNC_FAR, far)  # the analysis may say it again
+    if not ida_frame.get_func_frame_ea(ida_typeinf.tinfo_t(), f):
+        ida_frame.del_frame_ea(f)
 
 
 def _new_start(start: int, after: int) -> None:
