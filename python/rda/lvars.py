@@ -18,12 +18,23 @@ from .registry import command
 
 
 def _location(lv) -> str | None:
+    """Its register or place on the stack; `xmm0:rdi`, the registers of one
+    in several (a structure passed so)."""
     loc = lv.location
     if loc.is_stkoff():
         return f"stack {fmt.hx(loc.stkoff())}"
     if loc.is_reg1():
-        return (ida_hexrays.get_mreg_name(loc.reg1(), lv.width) or str(loc.reg1())).lower()
+        return _register(loc.reg1(), lv.width)
+    if loc.is_reg2():
+        return ":".join(_register(r, lv.width // 2) for r in (loc.reg1(), loc.reg2()))
+    if loc.is_scattered():
+        parts = [(p, p.size) for p in loc.scattered()]
+        return ":".join(_register(p.reg1(), n) if p.is_reg1() else f"stack {fmt.hx(p.stkoff())}" for p, n in parts)
     return None
+
+
+def _register(mreg: int, width: int) -> str:
+    return (ida_hexrays.get_mreg_name(mreg, width) or str(mreg)).lower()
 
 
 def _row(lv, i: int) -> dict:

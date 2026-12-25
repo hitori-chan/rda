@@ -860,8 +860,9 @@ the object after the change, and is on disk when it returns.
 | `lvar cmt FUNC VAR TEXT` | comment one, beside its declaration in `dec`; `''` removes the comment |
 
 Rows are `name`, `type`, `size`, `location` (its register or stack
-slot), `arg` (it is an argument), `index` (its place in Hex-Rays' list)
-and `comment`.
+slot; `xmm0_8:rdi`, the registers of a structure passed in several),
+`arg` (it is an argument), `index` (its place in Hex-Rays' list) and
+`comment`.
 
 VAR is a name as `dec` prints it, `aN` for the Nth argument whatever its
 name, or where it lives (`x20@fffffe0008e2d7a4`, as `export` writes).

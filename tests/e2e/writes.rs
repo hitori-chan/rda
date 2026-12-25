@@ -188,6 +188,14 @@ fn writes_and_undo() {
     has(&e.ok("export"), &["lvar cmt compute ", " 'both of them'"]);
     assert!(e.obj("lvar cmt compute sum ''").get("comment").is_none());
     assert!(!e.ok("dec compute").contains("both of them"));
+    // of two structures passed in two registers each, the one that is named
+    e.ok("type create 'struct Mixed { double d; long n; };'");
+    e.ok("type apply add 'int add(struct Mixed x, struct Mixed y)'");
+    assert_eq!(e.obj("lvar cmt add y 'the second'")["name"], "y");
+    has(&e.ok("export"), &["lvar cmt add xmm1_8:rsi@"]);
+    for _ in 0..3 {
+        e.ok("undo");
+    }
 
     // comments: on an instruction, a function, a line of the C (on the
     // statement holding the address); not IDA's own
