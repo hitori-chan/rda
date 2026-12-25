@@ -258,6 +258,17 @@ fn connect(inst: &Instance, timeout: Option<Duration>) -> Result<TcpStream> {
     Ok(s)
 }
 
+/// The connection ended with no answer. As a process stops listening, the
+/// kernel resets those it had not taken yet.
+fn cut_off(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::ConnectionReset
+            | std::io::ErrorKind::BrokenPipe
+            | std::io::ErrorKind::UnexpectedEof
+    )
+}
+
 fn read_head(r: &mut impl BufRead) -> std::io::Result<(u16, usize)> {
     let mut line = String::new();
     r.read_line(&mut line)?;
@@ -322,6 +333,7 @@ fn wait_answer(s: &TcpStream, watch: &mut dyn FnMut() -> Option<Error>) -> Resul
                     return Err(e);
                 }
             }
+            Err(e) if cut_off(&e) => return Err(Error::Leaving),
             Err(e) => return Err(Error::Ida(format!("read reply: {e}"))),
         }
     }
@@ -411,13 +423,20 @@ impl Lease {
         let id = format!("rda-{}-{:x}", std::process::id(), pkg::nanos());
         let mut s = connect(inst, Some(Duration::from_secs(5)))?;
         let path = format!("/health?sse=1&lease_id={id}&keepalive={keepalive}");
+        // nothing was asked of IDA yet: one that hangs up is on its way out
+        let failed = |e: std::io::Error| {
+            if cut_off(&e) {
+                Error::Leaving
+            } else {
+                Error::Ida(format!("open lease: {e}"))
+            }
+        };
         s.write_all(inst.head("GET", &path, 0, "text/event-stream").as_bytes())
-            .map_err(|e| Error::Ida(format!("open lease: {e}")))?;
+            .map_err(failed)?;
         wait_answer(&s, watch)?;
         s.set_read_timeout(Some(Duration::from_secs(10))).ok();
         let mut r = BufReader::new(s.try_clone().map_err(|e| Error::Ida(e.to_string()))?);
-        let (status, len) =
-            read_head(&mut r).map_err(|e| Error::Ida(format!("open lease: {e}")))?;
+        let (status, len) = read_head(&mut r).map_err(failed)?;
         if status != 200 {
             let mut buf = vec![0u8; len];
             r.read_exact(&mut buf).ok();
@@ -893,6 +912,28 @@ mod tests {
         assert!(record(7, "mine").started_as(7, "mine"));
         assert!(record(8, "mine").started_as(7, "mine")); // through a wrapper
         assert!(!record(8, "another").started_as(7, "mine"));
+    }
+
+    /// A process on its way out stops listening: with a connection it
+    /// hadn't taken yet, or that it took and leaves without an answer.
+    #[test]
+    fn one_that_hangs_up_before_the_lease_is_leaving() {
+        for takes in [false, true] {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let inst = Instance::from_record(&json!({
+                "record_id": "1-abcdef", "pid": std::process::id(),
+                "port": l.local_addr().unwrap().port(), "token": "t", "idb_key": "k",
+            }))
+            .unwrap();
+            let server = std::thread::spawn(move || {
+                let taken = takes.then(|| l.accept().unwrap());
+                std::thread::sleep(Duration::from_millis(200));
+                drop((taken, l));
+            });
+            let r = Lease::open(&inst, 1, &mut || None);
+            assert!(matches!(r, Err(Error::Leaving)), "{takes}");
+            server.join().unwrap();
+        }
     }
 
     #[test]
