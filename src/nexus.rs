@@ -768,7 +768,17 @@ pub fn spawn(
     quiet: bool,
 ) -> Result<Instance> {
     let suffix = random_suffix()?;
-    let mut cmd = Command::new(nexus);
+    // not in the user's folder: IDA's Python refuses to start in one with a
+    // sitecustomize.py, which someone else's may bring
+    let absolute = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+    let named = nexus.components().count() == 1; // found on PATH
+    let mut cmd = Command::new(if named {
+        nexus.to_path_buf()
+    } else {
+        absolute(nexus)
+    });
+    cmd.current_dir("/")
+        .env("IDA_NEXUS_STATE_DIR", absolute(&state_dir()));
     cmd.arg("worker").arg(input).args([
         "--managed",
         "--record-suffix",

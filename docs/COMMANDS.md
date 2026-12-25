@@ -1129,6 +1129,7 @@ rda py ['CODE' | -F FILE | -] [-- ARGS]
 - **An error names the code's line**, and a name that isn't there gets
   those near it, with what they take (`tip: ida_funcs.get_func(ea: ea_t)
   -> func_t *`).
+- **It runs in the folder you call it from**: relative paths are from there.
 - Changes stay in IDA until `rda save`, or the process's exit.
 
 ```sh

@@ -69,11 +69,13 @@ sequenceDiagram
 1. **Resolve the database** (`app.rs`, `store.rs`): `-d`, else the
    workspace's default, to an `.i64`.
 2. **Find its IDA process** in the nexus registry. When none holds it,
-   rda takes the spawn lock and starts a worker under `setsid`
-   (`nexus.rs`), with IDA's switches for a new database (`-R`, a cache's
-   `-T` loader, a raw image's `-p` and `-b`). It takes the record of the
-   process it started or of the database it asked for, never one by its
-   name alone. A record of another protocol is refused.
+   rda takes the spawn lock and starts a worker under `setsid`, in `/`
+   (`nexus.rs`): IDA's Python doesn't start in a folder with a
+   `sitecustomize.py`, as another's may have. It gets IDA's switches for
+   a new database (`-R`, a cache's `-T` loader, a raw image's `-p` and
+   `-b`). It takes the record of the process it started or of the
+   database it asked for, never one by its name alone. A record of
+   another protocol is refused.
 3. **Lease and call.** One `POST /execute_python` imports the package
    once per process and calls `rda_<hash>.call(request)`. The server is
    Python in IDA, so it can't answer while IDA's main thread runs

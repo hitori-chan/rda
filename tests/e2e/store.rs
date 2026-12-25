@@ -801,6 +801,17 @@ fn a_folder_from_elsewhere_runs_nothing() {
     // tracked, so it stays as it is
     assert_eq!(e.file(".rda.toml"), "");
     has(&e.file(".rda.local.toml"), &["hello = "]);
+
+    // IDA's Python doesn't start in a folder with this file: rda starts it
+    // in another, and a script still runs in the caller's
+    e.ok("close");
+    std::fs::write(e.work().join("sitecustomize.py"), "open('ran', 'w')\n").unwrap();
+    e.ok("fn ls --count");
+    let sub = e.work().join("sub");
+    std::fs::create_dir(&sub).unwrap();
+    let mut c = e.cmd(&["-d", "hello", "py", "print(open('made', 'w').write('x'))"]);
+    assert!(c.current_dir(&sub).output().unwrap().status.success());
+    assert!(sub.join("made").exists() && !e.work().join("ran").exists());
 }
 
 #[test]

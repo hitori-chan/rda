@@ -225,7 +225,9 @@ def py(args: dict) -> dict:
     the file, as Python has it; the worker's own is put back after).
     `paths`: the workspace's script directory, which the code imports
     from while it runs (its modules imported anew each time): after
-    Python's own modules, for a folder from elsewhere may bring a json.py."""
+    Python's own modules, for a folder from elsewhere may bring a json.py.
+    `cwd`: the folder it runs in, the caller's."""
+    import os
     import sys
 
     code = args.get("code") or ""
@@ -246,7 +248,9 @@ def py(args: dict) -> dict:
     for p in args.get("paths") or []:
         _fresh(p)
     sys.path += added
+    there = os.getcwd()
     try:
+        os.chdir(args.get("cwd") or there)
         with hooks.script():
             exec(compile(tree, name, "exec"), ns)  # noqa: S102 - the user's own code, in their database
             value = eval(compile(last, name, "eval"), ns) if last is not None else None  # noqa: S307
@@ -257,6 +261,7 @@ def py(args: dict) -> dict:
         msg = f"{_line(e, name, code)}{type(e).__name__}: {_rda(str(e))}"
         raise err.Err("py_raised", msg, _near(e, ns)) from None
     finally:
+        os.chdir(there)
         sys.argv = argv
         for p in added:
             sys.path.remove(p)

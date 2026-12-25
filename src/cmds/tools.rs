@@ -83,7 +83,7 @@ pub fn py(app: &App, s: &Session, a: &PyArgs) -> Result<String> {
         .collect();
     let r = s.call(
         "py",
-        json!({"code": code, "argv": a.args, "file": name, "paths": paths}),
+        json!({"code": code, "argv": a.args, "file": name, "paths": paths, "cwd": app.cwd}),
         None,
     )?;
     let mut out = r.stdout;
