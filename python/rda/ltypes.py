@@ -168,6 +168,12 @@ def c_text(name: str, t: ida_typeinf.tinfo_t, quoted: bool = False) -> str:
     return fmt.text("\n".join(out))
 
 
+def lacks(name: str, t: ida_typeinf.tinfo_t) -> bool:
+    """Something in it is a type that is deleted."""
+    text = t._print(name, _PRINT | ida_typeinf.PRTYPE_QUOTE_NAMES) or ""
+    return cnames.gone(text) != text
+
+
 def _negative(t: ida_typeinf.tinfo_t, text: str) -> str:
     """An enumeration's text with `-1` where IDA prints 0xFFFFFFFF, which
     would come back as no negative number."""

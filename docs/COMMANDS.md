@@ -991,7 +991,8 @@ form, a byte changed by `rda py`, a number's format in the C). Only this
 database has it, so `rda rm` and `rda prune` keep it.
 
 A type that is deleted while others have it is `void *` there, or
-`_UNKNOWN` where no pointer is. A note names the lines.
+`_UNKNOWN` where no pointer is. A note names the lines, and the variables
+and data that get none, as it is their own type that is deleted.
 
 #### Another build
 

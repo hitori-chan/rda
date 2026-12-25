@@ -599,12 +599,12 @@ def _untold(base: dict, unsure: int) -> list[str]:
     return out
 
 
-def _lvar_lines(moved=None, told=c_of) -> tuple[list[str | None], int]:
+def _lvar_lines(moved=None, told=lambda t, _: c_of(t)) -> tuple[list[str | None], int]:
     """Every local variable setting: names, types and comments, the variable named by
     where it lives (`x20@fffffe0008e2d7a4`), as dec's names may not be the
     same before the rename. `moved`: as another build's (`_Moved`), the
     function by its address there; None for a setting it can't move.
-    `told`: a type as C. And
+    `told`: a type as C, and where it is; None for one no line can say. And
     how many there are that no line can tell: of functions Hex-Rays gives
     no C now, of variables the C no longer has; without Hex-Rays, which
     alone reads them, 1 if it has worked here."""
@@ -641,8 +641,8 @@ def _lvar_lines(moved=None, told=c_of) -> tuple[list[str | None], int]:
                     out.extend([None] * ((not info.type.empty()) + bool(info.name) + bool(info.cmt)))
                     continue
                 var = f"{var.rsplit('@', 1)[0]}@{fmt.addr(at)}"
-            if not info.type.empty():
-                out.append(_line("lvar", "retype", fn, var, told(info.type)))
+            if not info.type.empty() and (c := told(info.type, f"{var} of {names.loc(f)}")) is not None:
+                out.append(_line("lvar", "retype", fn, var, c))
             if info.name:
                 out.append(_line("lvar", "rename", fn, var, info.name))
             if info.cmt:
@@ -736,9 +736,15 @@ def lines(
             "`rda export --fresh` compares with a fresh analysis of the input instead, and keeps it",
         )
     without = []  # what has a type that is deleted
+    untyped = []  # where that is the type itself
 
-    def told(t: ida_typeinf.tinfo_t) -> str:
-        c = c_of(t)
+    def told(t: ida_typeinf.tinfo_t, where: str) -> str | None:
+        c, part = c_of(t), t
+        while part.is_array():
+            part = part.get_array_element()
+        if cnames.gone(c_of(part)) == "_UNKNOWN":
+            untyped.append(where)
+            return None
         if (left := cnames.gone(c)) != c:
             without.append(left)
         return left
@@ -797,7 +803,8 @@ def lines(
                 continue
             if t.is_funcptr() and ida.is_extern(ida.seg(ea)):  # as a prototype: IDA reads a pointer's without names
                 t = t.get_pointed_object()
-            add("prototypes" if kind == "protos" else "data types", line("type", "apply", at(ea), told(t)))
+            if (c := told(t, names.loc(ea))) is not None:
+                add("prototypes" if kind == "protos" else "data types", line("type", "apply", at(ea), c))
     for _, ea in by_address(gone["names"]):  # first: another address may have the name now
         if not names.has_symbol(ea) and not _was_text(ea):
             add("names", line("sym", "rm", at(ea)))
@@ -839,7 +846,7 @@ def lines(
             else:
                 idas[name] = c
     made = {n: _declared(n) for n in types}
-    from .ltypes import _kind, find, sizeless
+    from .ltypes import _kind, find, lacks, sizeless
 
     broken = [n for n in types if _kind(find(n)) in ("struct", "union") and sizeless(n)]
     if whole := [n for n in broken if n in bases["types"]]:
@@ -858,10 +865,13 @@ def lines(
         ctx.note(
             f"{some}: declared only, without members, as a type that was part of it is deleted (`rda type get`: `#N`)"
         )
-    without += [n for n in made if n not in broken and (c := one_line(n, find(n))) != cnames.gone(c)]
+    without += [n for n in made if n not in broken and lacks(n, find(n))]
     if without:
         some = ", ".join(f"`{x}`" for x in without[:3]) + (", …" if len(without) > 3 else "")
         ctx.note(f"{some}: `void *` or `_UNKNOWN` there is a type that is deleted")
+    if untyped:
+        some = ", ".join(untyped[:3]) + (", …" if len(untyped) > 3 else "")
+        ctx.note(f"{some}: no line gives {'its' if len(untyped) == 1 else 'their'} type, which is deleted")
     typed = [x for x in sections["rest"] if x.startswith(("type apply ", "lvar retype "))]
     needed = _named_in(idas, [*made.values(), *typed])
     for n, c in _in_order({**made, **needed}):

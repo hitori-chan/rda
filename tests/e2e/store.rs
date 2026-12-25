@@ -1075,6 +1075,7 @@ fn types_within_types_come_back() {
         ["Hs 4 true", "Of 4 -"]
     );
     e.ok("type apply main 'int main(Gone *g, char **v)'");
+    e.ok("type apply __TMC_END__ Gone");
     e.ok("type rm Gone Gone");
 
     // `#pragma pack`, which is on no line of the structure's
@@ -1095,8 +1096,10 @@ fn types_within_types_come_back() {
         &[
             "Cut: declared only, without members",
             "`void *` or `_UNKNOWN` there is a type that is deleted",
+            "__TMC_END__: no line gives its type, which is deleted",
         ],
     );
+    assert!(!e.file("notes.rda").contains(" _UNKNOWN\n"));
     has(
         &e.file("notes.rda"),
         &[
