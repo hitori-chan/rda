@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="310" viewBox="0 0 720 310" role="img" aria-label="The first search of a kind, and the next">
+<title>The first search of a kind, and the next</title>
+<style>
+text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+.title { font-size: 15px; font-weight: 600; fill: #0b0b0b; }
+.sub { font-size: 12px; fill: #52514e; }
+.lab { font-size: 12px; fill: #0b0b0b; }
+.val { font-size: 12px; fill: #52514e; }
+.axis { font-size: 11px; fill: #898781; }
+.base { stroke: #c3c2b7; stroke-width: 1; }
+.link { stroke: #c3c2b7; stroke-width: 2; }
+.track { fill: #e1e0d9; }
+.s1 { fill: #2a78d6; } .s2 { fill: #eb6834; } .s3 { fill: #1baf7a; }
+@media (prefers-color-scheme: dark) {
+  .title, .lab { fill: #f0efec; }
+  .sub, .val { fill: #c3c2b7; }
+  .base { stroke: #383835; }
+  .link { stroke: #52514e; }
+  .track { fill: #383835; }
+  .s1 { fill: #3987e5; } .s2 { fill: #d95926; } .s3 { fill: #199e70; }
+}
+</style>
+<text x="16.0" y="24.0" class="title" text-anchor="start">The first search of a kind, and the next</text>
+<text x="16.0" y="42.0" class="sub" text-anchor="start">Time on a log scale; a mark is as wide as the range measured</text>
+<rect class="s2" x="16.0" y="54" width="12" height="12" rx="2"/>
+<text x="34.0" y="64.0" class="lab" text-anchor="start">the first</text>
+<rect class="s1" x="105.8" y="54" width="12" height="12" rx="2"/>
+<text x="123.8" y="64.0" class="lab" text-anchor="start">the next</text>
+<line class="base" x1="290" y1="280" x2="704" y2="280"/>
+<line class="base" x1="290.0" y1="280" x2="290.0" y2="285"/>
+<text x="290.0" y="298.0" class="axis" text-anchor="start">1 ms</text>
+<line class="base" x1="359.0" y1="280" x2="359.0" y2="285"/>
+<text x="359.0" y="298.0" class="axis" text-anchor="middle">10 ms</text>
+<line class="base" x1="428.0" y1="280" x2="428.0" y2="285"/>
+<text x="428.0" y="298.0" class="axis" text-anchor="middle">0.1 s</text>
+<line class="base" x1="497.0" y1="280" x2="497.0" y2="285"/>
+<text x="497.0" y="298.0" class="axis" text-anchor="middle">1 s</text>
+<line class="base" x1="566.0" y1="280" x2="566.0" y2="285"/>
+<text x="566.0" y="298.0" class="axis" text-anchor="middle">10 s</text>
+<line class="base" x1="635.0" y1="280" x2="635.0" y2="285"/>
+<text x="635.0" y="298.0" class="axis" text-anchor="middle">100 s</text>
+<line class="base" x1="704.0" y1="280" x2="704.0" y2="285"/>
+<text x="704.0" y="298.0" class="axis" text-anchor="end">1000 s</text>
+<text x="266.0" y="102.0" class="lab" text-anchor="end">xref to '*($p + N)', the kernel and 9 kexts</text>
+<line class="link" x1="379.8" y1="98.0" x2="662.9" y2="98.0"/>
+<rect class="s2" x="657.9" y="93.0" width="10.0" height="10" rx="5"/>
+<text x="673.9" y="102.0" class="val" text-anchor="start">254 s</text>
+<rect class="s1" x="374.8" y="93.0" width="10.0" height="10" rx="5"/>
+<text x="368.8" y="102.0" class="val" text-anchor="end">20 ms</text>
+<text x="266.0" y="130.0" class="lab" text-anchor="end">find insn, libLLVM</text>
+<line class="link" x1="502.5" y1="126.0" x2="640.0" y2="126.0"/>
+<rect class="s2" x="635.0" y="121.0" width="10.0" height="10" rx="5"/>
+<text x="651.0" y="130.0" class="val" text-anchor="start">118 s</text>
+<rect class="s1" x="497.5" y="121.0" width="10.0" height="10" rx="5"/>
+<text x="491.5" y="130.0" class="val" text-anchor="end">1.2 s</text>
+<text x="266.0" y="158.0" class="lab" text-anchor="end">find calls --args, a firmware's 255 calls</text>
+<line class="link" x1="417.3" y1="154.0" x2="616.5" y2="154.0"/>
+<rect class="s2" x="611.5" y="149.0" width="12.7" height="10" rx="5"/>
+<text x="630.2" y="158.0" class="val" text-anchor="start">54–59 s</text>
+<rect class="s1" x="412.3" y="149.0" width="10.0" height="10" rx="5"/>
+<text x="406.3" y="158.0" class="val" text-anchor="end">70 ms</text>
+<text x="266.0" y="186.0" class="lab" text-anchor="end">find c, the kext</text>
+<line class="link" x1="391.9" y1="182.0" x2="604.4" y2="182.0"/>
+<rect class="s2" x="599.4" y="177.0" width="32.8" height="10" rx="5"/>
+<text x="638.2" y="186.0" class="val" text-anchor="start">36–77 s</text>
+<rect class="s1" x="386.9" y="177.0" width="10.0" height="10" rx="5"/>
+<text x="380.9" y="186.0" class="val" text-anchor="end">30 ms</text>
+<text x="266.0" y="214.0" class="lab" text-anchor="end">xref to STRUCT.member, 420 functions</text>
+<line class="link" x1="406.6" y1="210.0" x2="606.0" y2="210.0"/>
+<rect class="s2" x="601.0" y="205.0" width="10.0" height="10" rx="5"/>
+<text x="617.0" y="214.0" class="val" text-anchor="start">38 s</text>
+<rect class="s1" x="400.4" y="205.0" width="11.2" height="10" rx="5"/>
+<text x="394.4" y="214.0" class="val" text-anchor="end">47–49 ms</text>
+<text x="266.0" y="242.0" class="lab" text-anchor="end">find insn, the kernel and 9 kexts</text>
+<line class="link" x1="465.5" y1="238.0" x2="603.5" y2="238.0"/>
+<rect class="s2" x="598.5" y="233.0" width="10.0" height="10" rx="5"/>
+<text x="614.5" y="242.0" class="val" text-anchor="start">35 s</text>
+<rect class="s1" x="460.5" y="233.0" width="10.0" height="10" rx="5"/>
+<text x="454.5" y="242.0" class="val" text-anchor="end">0.35 s</text>
+<text x="266.0" y="270.0" class="lab" text-anchor="end">find insn, find const: one image of those</text>
+<line class="link" x1="359.0" y1="266.0" x2="528.9" y2="266.0"/>
+<rect class="s2" x="523.9" y="261.0" width="12.9" height="10" rx="5"/>
+<text x="542.9" y="270.0" class="val" text-anchor="start">2.9–3.2 s</text>
+<rect class="s1" x="333.2" y="261.0" width="30.8" height="10" rx="5"/>
+<text x="327.2" y="270.0" class="val" text-anchor="end">5–10 ms</text>
+</svg>

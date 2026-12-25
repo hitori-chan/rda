@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="542" viewBox="0 0 840 542" role="img" aria-label="rda">
+<title>rda</title>
+<style>
+text { font: 13px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  white-space: pre; fill: #c9d1d9; }
+.prompt { fill: #7ee787; } .cmd { fill: #ffffff; font-weight: 600; } .bar { fill: #8b949e; }
+</style>
+<rect x=".5" y=".5" width="839" height="541" rx="10" fill="#0d1117" stroke="#30363d"/>
+<circle cx="22" cy="20" r="6" fill="#ff5f57"/>
+<circle cx="42" cy="20" r="6" fill="#febc2e"/>
+<circle cx="62" cy="20" r="6" fill="#28c840"/>
+<text x="420.0" y="24.5" class="bar" text-anchor="middle">rda</text>
+<text x="22.0" y="57" class="prompt" textLength="7.8" xml:space="preserve">$</text>
+<text x="37.6" y="57" class="cmd" textLength="452.4" xml:space="preserve">rda cg callers AGXFirmware::bootFirmware --depth 2 -o tree</text>
+<text x="22.0" y="77" class="out" textLength="608.4" xml:space="preserve">AGXAccelerator::systemDidWake (fffffe0008e2d748)  at fffffe0008e2d88c  virtual</text>
+<text x="37.6" y="97" class="out" textLength="600.6" xml:space="preserve">AGXAccelerator::ensurePoweredHardware (fffffe0008e2d31c)  at fffffe0008e2d3cc</text>
+<text x="22.0" y="117" class="out" textLength="795.6" xml:space="preserve">AGXAccelerator::createHardwareMappingsAndBootFirmware (fffffe0008e3fa38)  at fffffe0008e4019c  virtual</text>
+<text x="22.0" y="157" class="prompt" textLength="7.8" xml:space="preserve">$</text>
+<text x="37.6" y="157" class="cmd" textLength="421.2" xml:space="preserve">rda type field AGXAccelerator 0x550 fw 'AGXFirmware *'</text>
+<text x="22.0" y="177" class="out" textLength="288.6" xml:space="preserve">struct __fixed(0xB4C0) AGXAccelerator</text>
+<text x="22.0" y="197" class="out" textLength="7.8" xml:space="preserve">{</text>
+<text x="37.6" y="217" class="out" textLength="405.6" xml:space="preserve">__at(0x0000) AGXAccelerator_vtbl *__vftable /*VFT*/;</text>
+<text x="37.6" y="237" class="out" textLength="226.2" xml:space="preserve">__at(0x0550) AGXFirmware *fw;</text>
+<text x="22.0" y="257" class="out" textLength="15.6" xml:space="preserve">};</text>
+<text x="22.0" y="297" class="prompt" textLength="7.8" xml:space="preserve">$</text>
+<text x="37.6" y="297" class="cmd" textLength="382.2" xml:space="preserve">rda dec AGXAccelerator::systemDidWake --lines 5:8</text>
+<text x="22.0" y="317" class="out" textLength="397.8" xml:space="preserve">// AGXAccelerator::systemDidWake @ fffffe0008e2d748</text>
+<text x="53.2" y="337" class="out" textLength="374.4" xml:space="preserve">5      this-&gt;fw-&gt;enableGFXPower(this-&gt;fw, true);</text>
+<text x="53.2" y="357" class="out" textLength="390.0" xml:space="preserve">6      this-&gt;fw-&gt;prepareFirmwareForBoot(this-&gt;fw);</text>
+<text x="53.2" y="377" class="out" textLength="327.6" xml:space="preserve">7      this-&gt;enableInterrupts(this, true);</text>
+<text x="53.2" y="397" class="out" textLength="507.0" xml:space="preserve">8      if ( (unsigned int)this-&gt;fw-&gt;bootFirmware(this-&gt;fw) == 0 )</text>
+<text x="22.0" y="437" class="prompt" textLength="7.8" xml:space="preserve">$</text>
+<text x="37.6" y="437" class="cmd" textLength="366.6" xml:space="preserve">rda xref to AGXAccelerator.fw -f 'kind = write'</text>
+<text x="22.0" y="457" class="out" textLength="608.4" xml:space="preserve">from              loc                           kind   line  expr        value</text>
+<text x="22.0" y="477" class="out" textLength="624.0" xml:space="preserve">fffffe0008e38c30  AGXAccelerator::stop+0xd44    write   371  this+0x550  nullptr</text>
+<text x="22.0" y="497" class="out" textLength="702.0" xml:space="preserve">fffffe0008e3a01c  AGXAccelerator::start+0xccc   write   815  this+0x550  (AGXFirmware *)fw</text>
+<text x="22.0" y="517" class="out" textLength="624.0" xml:space="preserve">fffffe0008e3d51c  AGXAccelerator::start+0x41cc  write  2301  this+0x550  nullptr</text>
+</svg>

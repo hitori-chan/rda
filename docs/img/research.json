@@ -1,0 +1,39 @@
+{
+  "_about": "Measurements from docs/RESEARCH.md that its charts draw; docs/img/charts.py reads this file. Each value is the one the page states; edit both together.",
+  "virtual_calls": {
+    "_from": "RESEARCH.md, Virtual calls: the immediate form only against rda",
+    "series": ["rda", "immediate form only"],
+    "groups": [
+      {"label": "the kext alone: calls", "values": [4708, 2651]},
+      {"label": "the kext alone: named", "values": [3350, 2283]},
+      {"label": "in its kernelcache: calls", "values": [4708, 2651]},
+      {"label": "in its kernelcache: named", "values": [4397, 2531]}
+    ]
+  },
+  "go_parameters": {
+    "_from": "RESEARCH.md, Go programs: the C's own prototype against the registers spilled (2026-12-16)",
+    "groups": [
+      [
+        {"label": "arm64, plain IDA", "class": "s2", "value": 420, "of": 1187},
+        {"label": "arm64, with rda", "class": "s1", "value": 1173, "of": 1187}
+      ],
+      [
+        {"label": "x86-64, plain IDA", "class": "s2", "value": 595, "of": 913, "note": "231 failed"},
+        {"label": "x86-64, with rda", "class": "s1", "value": 1080, "of": 1117}
+      ]
+    ]
+  },
+  "first_search": {
+    "_from": "RESEARCH.md, Memory accesses, find c, Indexes and lists: seconds, [low, high]",
+    "series": ["the first", "the next"],
+    "rows": [
+      {"label": "xref to '*($p + N)', the kernel and 9 kexts", "first": [254, 254], "next": [0.02, 0.02]},
+      {"label": "find insn, libLLVM", "first": [118, 118], "next": [1.2, 1.2]},
+      {"label": "find calls --args, a firmware's 255 calls", "first": [54, 59], "next": [0.07, 0.07]},
+      {"label": "find c, the kext", "first": [36, 77], "next": [0.03, 0.03]},
+      {"label": "xref to STRUCT.member, 420 functions", "first": [38, 38], "next": [0.047, 0.049]},
+      {"label": "find insn, the kernel and 9 kexts", "first": [35, 35], "next": [0.35, 0.35]},
+      {"label": "find insn, find const: one image of those", "first": [2.9, 3.2], "next": [0.005, 0.01]}
+    ]
+  }
+}

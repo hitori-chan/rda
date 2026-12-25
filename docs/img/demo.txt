@@ -1,0 +1,24 @@
+$ rda cg callers AGXFirmware::bootFirmware --depth 2 -o tree
+AGXAccelerator::systemDidWake (fffffe0008e2d748)  at fffffe0008e2d88c  virtual
+  AGXAccelerator::ensurePoweredHardware (fffffe0008e2d31c)  at fffffe0008e2d3cc
+AGXAccelerator::createHardwareMappingsAndBootFirmware (fffffe0008e3fa38)  at fffffe0008e4019c  virtual
+
+$ rda type field AGXAccelerator 0x550 fw 'AGXFirmware *'
+struct __fixed(0xB4C0) AGXAccelerator
+{
+  __at(0x0000) AGXAccelerator_vtbl *__vftable /*VFT*/;
+  __at(0x0550) AGXFirmware *fw;
+};
+
+$ rda dec AGXAccelerator::systemDidWake --lines 5:8
+// AGXAccelerator::systemDidWake @ fffffe0008e2d748
+    5      this->fw->enableGFXPower(this->fw, true);
+    6      this->fw->prepareFirmwareForBoot(this->fw);
+    7      this->enableInterrupts(this, true);
+    8      if ( (unsigned int)this->fw->bootFirmware(this->fw) == 0 )
+
+$ rda xref to AGXAccelerator.fw -f 'kind = write'
+from              loc                           kind   line  expr        value
+fffffe0008e38c30  AGXAccelerator::stop+0xd44    write   371  this+0x550  nullptr
+fffffe0008e3a01c  AGXAccelerator::start+0xccc   write   815  this+0x550  (AGXFirmware *)fw
+fffffe0008e3d51c  AGXAccelerator::start+0x41cc  write  2301  this+0x550  nullptr

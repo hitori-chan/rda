@@ -1,0 +1,13 @@
+target/
+__pycache__/
+*.pyc
+
+# IDA databases, and what IDA unpacks beside one
+*.i64
+*.id[012]
+*.nam
+*.til
+
+# a workspace, made by trying rda in the checkout
+/.rda.toml
+/.rda.local.toml

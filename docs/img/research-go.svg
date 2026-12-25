@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="188" viewBox="0 0 720 188" role="img" aria-label="Go functions whose C has the parameters their code stores">
+<title>Go functions whose C has the parameters their code stores</title>
+<style>
+text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+.title { font-size: 15px; font-weight: 600; fill: #0b0b0b; }
+.sub { font-size: 12px; fill: #52514e; }
+.lab { font-size: 12px; fill: #0b0b0b; }
+.val { font-size: 12px; fill: #52514e; }
+.axis { font-size: 11px; fill: #898781; }
+.base { stroke: #c3c2b7; stroke-width: 1; }
+.link { stroke: #c3c2b7; stroke-width: 2; }
+.track { fill: #e1e0d9; }
+.s1 { fill: #2a78d6; } .s2 { fill: #eb6834; } .s3 { fill: #1baf7a; }
+@media (prefers-color-scheme: dark) {
+  .title, .lab { fill: #f0efec; }
+  .sub, .val { fill: #c3c2b7; }
+  .base { stroke: #383835; }
+  .link { stroke: #52514e; }
+  .track { fill: #383835; }
+  .s1 { fill: #3987e5; } .s2 { fill: #d95926; } .s3 { fill: #199e70; }
+}
+</style>
+<text x="16.0" y="24.0" class="title" text-anchor="start">Go functions whose C has the parameters their code stores</text>
+<text x="16.0" y="42.0" class="sub" text-anchor="start">goclient, each function decompiled once, plain IDA 9.5 against rda's go pass</text>
+<rect class="s1" x="16.0" y="54" width="12" height="12" rx="2"/>
+<text x="34.0" y="64.0" class="lab" text-anchor="start">right, with rda</text>
+<rect class="s2" x="143.0" y="54" width="12" height="12" rx="2"/>
+<text x="161.0" y="64.0" class="lab" text-anchor="start">right, plain IDA</text>
+<rect class="track" x="276.2" y="54" width="12" height="12" rx="2"/>
+<text x="294.2" y="64.0" class="lab" text-anchor="start">the other functions decompiled</text>
+<text x="136.0" y="92.0" class="lab" text-anchor="end">arm64, plain IDA</text>
+<path class="track" d="M146.0,80.0 h380.0 a4,4 0 0 1 4,4 v8.0 a4,4 0 0 1 -4,4 h-380.0 z"/>
+<path class="s2" d="M146.0,80.0 h131.9 a4,4 0 0 1 4,4 v8.0 a4,4 0 0 1 -4,4 h-131.9 z"/>
+<text x="536.0" y="92.0" class="val" text-anchor="start">420 of 1,187</text>
+<text x="136.0" y="112.0" class="lab" text-anchor="end">arm64, with rda</text>
+<path class="track" d="M146.0,100.0 h380.0 a4,4 0 0 1 4,4 v8.0 a4,4 0 0 1 -4,4 h-380.0 z"/>
+<path class="s1" d="M146.0,100.0 h375.5 a4,4 0 0 1 4,4 v8.0 a4,4 0 0 1 -4,4 h-375.5 z"/>
+<text x="536.0" y="112.0" class="val" text-anchor="start">1,173 of 1,187</text>
+<text x="136.0" y="146.0" class="lab" text-anchor="end">x86-64, plain IDA</text>
+<path class="track" d="M146.0,134.0 h291.4 a4,4 0 0 1 4,4 v8.0 a4,4 0 0 1 -4,4 h-291.4 z"/>
+<path class="s2" d="M146.0,134.0 h188.5 a4,4 0 0 1 4,4 v8.0 a4,4 0 0 1 -4,4 h-188.5 z"/>
+<text x="447.4" y="146.0" class="val" text-anchor="start">595 of 913; 231 failed</text>
+<text x="136.0" y="166.0" class="lab" text-anchor="end">x86-64, with rda</text>
+<path class="track" d="M146.0,154.0 h357.4 a4,4 0 0 1 4,4 v8.0 a4,4 0 0 1 -4,4 h-357.4 z"/>
+<path class="s1" d="M146.0,154.0 h345.4 a4,4 0 0 1 4,4 v8.0 a4,4 0 0 1 -4,4 h-345.4 z"/>
+<text x="513.4" y="166.0" class="val" text-anchor="start">1,080 of 1,117</text>
+<line class="base" x1="146" y1="76" x2="146" y2="174"/>
+</svg>
