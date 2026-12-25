@@ -958,6 +958,37 @@ fn callers_go_on_again_once_a_patch_is_gone() {
     e.ok("type apply check 'void __noreturn f(void)'");
     e.ok("patch rm check");
     has(&noret(), &["00401320"]);
+    // and what IDA said of those that call it, whatever the patch in one was
+    let typed = |patched: &[&str]| {
+        fresh();
+        for at in patched {
+            e.ok(&["patch", "nop", at]);
+        }
+        e.ok("type apply check 'void __noreturn f(int n)'");
+        e.ok("dec main twice");
+        if let Some(at) = patched.first() {
+            e.ok(&["patch", "rm", at]);
+        }
+        let c = e.ok("dec main twice");
+        (noret(), c, e.ok("dis twice"))
+    };
+    let without = typed(&[]);
+    has(&without.0, &["00401350"]);
+    assert_eq!(typed(&["0x401350"]), without);
+    // its last two instructions: IDA cuts it off at the call
+    assert_eq!(typed(&["0x40137c", "0x40137d"]), without);
+}
+
+#[test]
+fn a_far_return_is_gone_with_its_patch() {
+    // `retf`: IDA calls the function far, and the one that jumps there
+    let e = Env::new(&["hello"]);
+    e.obj("open hello");
+    let c = e.ok("dec frame_dummy");
+    e.ok("patch bytes register_tm_clones cb");
+    e.fails("dec frame_dummy", 1, &["function frame is wrong"]);
+    e.ok("patch rm register_tm_clones");
+    assert_eq!(e.ok("dec frame_dummy"), c);
 }
 
 /// Taken back in parts, or with something removed meanwhile: comments of

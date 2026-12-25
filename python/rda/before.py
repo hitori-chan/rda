@@ -22,6 +22,7 @@ import itertools
 import json
 import secrets
 
+import ida_allins
 import ida_auto
 import ida_bytes
 import ida_frame
@@ -298,6 +299,69 @@ def _guess(f: int) -> list | None:
 
 def returns(f: int) -> bool:
     return not ida_funcs.get_func_flags(f) & ida_funcs.FUNC_NORET
+
+
+def _comes_back(f: int, others: set[int]) -> bool | None:
+    """Whether a path through the code of the function at `f` gets to a
+    return, or on to a function that returns; None where the code doesn't
+    show it (a jump whose targets IDA doesn't know). Those of `others` do."""
+
+    def goes_on(g: int) -> bool:
+        return g in others or returns(g)
+
+    insn, seen, todo, unknown = ida_ua.insn_t(), set(), [f], False
+    while todo:
+        ea = todo.pop()
+        if ea in seen:
+            continue
+        seen.add(ea)
+        if len(seen) > 20000 or not ida_bytes.is_code(ida_bytes.get_flags(ea)) or not ida_ua.decode_insn(insn, ea):
+            unknown = True
+            continue
+        size, features = insn.size, insn.get_canon_feature()
+        if ida_idp.is_ret_insn(insn):
+            return True
+        called, jumps = [], []
+        for x in ida.refs_from(ea):
+            if x.type in (ida_xref.fl_CN, ida_xref.fl_CF):
+                called.append(x.to)
+            elif x.type in (ida_xref.fl_JN, ida_xref.fl_JF):
+                jumps.append(x.to)
+        for to in jumps:
+            g = ida.func_start(to)
+            if g == to and g != f:
+                if goes_on(g):
+                    return True
+            elif g is None or f in ida.holders(to):
+                todo.append(to)
+            else:
+                unknown = True
+        if features & ida_idp.CF_STOP:
+            unknown |= bool(features & ida_idp.CF_JUMP) and not jumps
+        elif all(goes_on(g) for to in called if (g := ida.func_start(to)) is not None):
+            todo.append(ea + size)
+    return None if unknown else False
+
+
+def far_no_more(functions: set[int]) -> None:
+    """A function that jumped to one with a far return (x86's `retf`) in a
+    patch isn't far any more either: Hex-Rays has no C of one in 64 bits."""
+
+    def far(f: int) -> bool:
+        return bool(ida_funcs.get_func_flags(f) & ida_funcs.FUNC_FAR)
+
+    todo = [f for f in functions if ida.func_start(f) == f and not far(f)]
+    while todo:
+        f = todo.pop()
+        for g in {ida.func_start(x.frm) for x in ida.refs_to(f)} - {None, f}:
+            insn = ida_ua.insn_t()
+            heads = (h for a, b in ida.chunks(g) for h in ida.heads(a, b)) if far(g) else ()
+            if far(g) and not any(ida_ua.decode_insn(insn, h) and insn.itype in _FAR_RETURNS for h in heads):
+                ida_funcs.set_func_flag(g, ida_funcs.FUNC_FAR, False)
+                todo.append(g)
+
+
+_FAR_RETURNS = (ida_allins.NN_retf, ida_allins.NN_retfw, ida_allins.NN_retfd, ida_allins.NN_retfq)
 
 
 def _said_not_to(f: int) -> bool:
@@ -624,10 +688,15 @@ class Before(ida_idp.IDB_Hooks):
         """Where the code goes: which functions return; a switch's cases,
         which IDA found fewer of with a patch in them; what a register
         holds, which it has from the code above."""
+        again = {ea for (kind, ea), note in self.taken.items() if kind == RETURNS and self.still[kind, ea] and note[0]}
+        while kept := {f for f in again if ida.func_start(f) == f and _comes_back(f, again) is False}:
+            again -= kept  # by what someone said since of one it calls
         for (kind, ea), (before, since, *_) in self.taken.items():
             if not self.still[kind, ea]:
                 continue
             if kind == RETURNS and before is not None and ida.func_start(ea) == ea:
+                if before and ea not in again:
+                    continue
                 if returns(ea) != before:
                     ida_funcs.set_func_flag(ea, ida_funcs.FUNC_NORET, not before)
                     _type_returns(ea, bool(before))
@@ -671,7 +740,13 @@ class Before(ida_idp.IDB_Hooks):
         for f, end in ends.items():
             if ida.func_start(f) != f:
                 ida_funcs.add_func(f, end)
-            elif ida.func_end(f) < end:
+            elif (cut := ida.func_end(f)) < end:
+                if not ida_bytes.is_code(ida_bytes.get_flags(cut)) and all(
+                    ida.func_start(h) is None for h in ida.heads(cut, end)
+                ):
+                    undefine(cut, end - cut)  # IDA made data of what it cut off
+                    ida_auto.auto_make_code(cut)
+                    ida_auto.auto_wait()
                 ida_funcs.set_func_end(f, end)
             if ida.func_start(f) == f:
                 self._function(f)
@@ -975,6 +1050,11 @@ class _Later(ida_idp.IDB_Hooks):
         self.facts.setdefault((RETURNS, f), int(not returns(f)))
         return 0
 
+    def set_function_end(self, chunk, end):
+        if ida.func_start(chunk.start_ea) == chunk.start_ea:
+            self.facts.setdefault((END, chunk.start_ea), chunk.end_ea)
+        return 0
+
 
 _watch: list[_Later] = []
 _noting = [False]  # in `later()`: one in another is part of it
@@ -1000,7 +1080,7 @@ def later(command: bool = False):
         _noting[0] = False
         _watch[0].unhook()
         if command:
-            _watch[0].facts = {key: v for key, v in _watch[0].facts.items() if key[0] == RETURNS}
+            _watch[0].facts = {key: v for key, v in _watch[0].facts.items() if key[0] in (RETURNS, END)}
             _watch[0].frames.clear()
         if _watch[0].facts or _watch[0].frames:
             _note_later(_watch[0].facts, _watch[0].frames, patches)
@@ -1018,7 +1098,10 @@ def _note_later(facts: dict[Key, object], stacks: dict, patches: list[int]) -> N
     changed one that is noted. Not what people said since."""
     _notes.read()
     _later.read()
+    cut = {f: (ida.func_end(f), end) for (kind, f), end in facts.items() if kind == END and end is not None}
+    cut = {f: (now, end) for f, (now, end) in cut.items() if now is not None and now < end}
     patched = {g for at in patches for g in ida.holders(at)}
+    patched |= {f for f, (now, end) in cut.items() if any(now <= at < end for at in patches)}
     noted = {kind: {g for notes in (_notes, _later) for k, g in notes.at if k == kind} for kind in BY_HEXRAYS}
     items: dict[int, dict[Key, object]] = {}
     ends: dict[int, Note] = {}  # which functions return
@@ -1032,8 +1115,9 @@ def _note_later(facts: dict[Key, object], stacks: dict, patches: list[int]) -> N
             if had[1] == before:
                 new[notes].setdefault(at, dict(notes.of[at]))[key] = [had[0], since, had[2]]
         elif kind == END:
-            if patched & {ida.func_start(x.frm) for x in ida.refs_to(f)}:
-                new[_later].setdefault(f, dict(_later.of.get(f, {})))[key] = [None, since, 0]
+            made = before is None and patched & {ida.func_start(x.frm) for x in ida.refs_to(f)}
+            if made or f in cut and f in patched:
+                new[_later].setdefault(f, dict(_later.of.get(f, {})))[key] = [before, since, 0]
         elif kind == RETURNS:
             ends[f] = [before, since, 0]
         elif kind in OF_ITEMS:
