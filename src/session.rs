@@ -507,17 +507,20 @@ pub fn printable(text: &str) -> String {
     out
 }
 
-/// A message as `printable` has it, its further lines indented: a file's
-/// name with a line break in it starts no line that reads as rda's.
+/// A message as `printable` has it, its further lines indented when one of
+/// them starts flush: a file's name with a line break in it starts no line
+/// that reads as rda's, and a caret stays under what it points to.
 #[must_use]
 pub fn message(text: &str) -> String {
-    let mut out = String::new();
-    for (i, line) in printable(text).split('\n').enumerate() {
-        if i > 0 {
-            out.push('\n');
-            if !line.is_empty() && !line.starts_with(' ') {
-                out.push_str("  ");
-            }
+    let text = printable(text);
+    let mut lines = text.split('\n');
+    let mut out = lines.next().unwrap_or_default().to_owned();
+    let flush = |l: &str| !l.is_empty() && !l.starts_with(' ');
+    let indent = if lines.clone().any(flush) { "  " } else { "" };
+    for line in lines {
+        out.push('\n');
+        if !line.is_empty() {
+            out.push_str(indent);
         }
         out.push_str(line);
     }
@@ -1746,7 +1749,8 @@ mod tests {
             message("opening x\n[rda] it is signed\x1b[2K"),
             "opening x\n  [rda] it is signed\\x1b[2K"
         );
-        assert_eq!(message("a:\n    b\n\nc\n"), "a:\n    b\n\n  c\n");
+        assert_eq!(message("a:\n    b\n\n  c\n"), "a:\n    b\n\n  c\n");
+        assert_eq!(message("1:3: no\nfoo(\n  ^"), "1:3: no\n  foo(\n    ^");
     }
 
     #[test]
