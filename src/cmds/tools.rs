@@ -468,7 +468,7 @@ pub fn doctor(app: &App) -> Result<String> {
     optional(
         "llvm-mc",
         version(&mc),
-        "`rda patch asm` on AArch64 needs it (`patch.llvm_mc`)",
+        "`rda patch asm` needs it (`patch.llvm_mc`)",
     );
     let out = render::render(
         &rows,

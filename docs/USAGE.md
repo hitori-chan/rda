@@ -329,7 +329,7 @@ and are relative to the file holding them.
 | `nexus.cmd` | `ida-nexus` | the ida-nexus program; like the next three, not from a workspace |
 | `diff.bindiff` | `bindiff` | the BinDiff program |
 | `diff.binexport` | `/opt/bindiff/plugins/idapro/binexport12_ida.so` | BinExport's IDA plugin |
-| `patch.llvm_mc` | `llvm-mc` | LLVM's assembler, for `patch asm` on AArch64 |
+| `patch.llvm_mc` | `llvm-mc` | LLVM's assembler, for `patch asm` |
 | `scripts_dir` | | a directory `rda py -F NAME` finds scripts in and `rda py` code imports from |
 
 ### Environment variables

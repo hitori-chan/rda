@@ -20,7 +20,7 @@ rda runs on Linux, with IDA Pro 9.5.
 | [ida-nexus](https://github.com/HexRaysSA/ida-nexus) | 0.15.0 (protocol 11) | starting and finding the IDA processes; needs Python 3.11 or later |
 | [Rust](https://rustup.rs) | 1.101 or later | building rda, if you do |
 | [BinDiff](https://github.com/google/bindiff) and [BinExport](https://github.com/google/binexport) | built for IDA 9.5 | `diff prog`, `diff addr` and `export --for` only |
-| [LLVM](https://llvm.org)'s `llvm-mc` | 19 or later | `patch asm` on AArch64 only |
+| [LLVM](https://llvm.org)'s `llvm-mc` | 19 or later | `patch asm` only |
 
 ## Set up idalib
 
@@ -106,8 +106,8 @@ that Python. IDA's Output window says when ida-nexus is missing.
 `diff prog`, `diff addr` and `export --for` run BinExport in each
 database's IDA process, then BinDiff on the two exports. Both must be
 built for IDA 9.5; Google's own releases are older (BinExport's last is
-of April 2024), so build them from source. `patch asm` on AArch64 runs
-LLVM's assembler; x86 needs nothing.
+of April 2024), so build them from source. `patch asm` runs LLVM's
+assembler.
 
 rda looks for `bindiff` and `llvm-mc` on `PATH`, and for BinExport in
 `/opt/bindiff`. `rda cfg set KEY PATH` names another place, KEY being

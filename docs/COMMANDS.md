@@ -908,7 +908,7 @@ Tags are words on addresses, to track work. `fn ls` rows carry them.
 |---|---|
 | `patch bytes ADDR HEX` | write bytes |
 | `patch nop ADDR [-n N]` | replace N instructions (default 1) with NOPs (x86, ARM, Thumb) |
-| `patch asm ADDR INSN` | assemble INSN at ADDR: x86 by IDA's assembler, AArch64 by llvm-mc |
+| `patch asm ADDR INSN` | assemble INSN at ADDR, x86 or AArch64, by llvm-mc |
 | `patch ls` | list the patched ranges |
 | `patch rm ADDR [LEN]` | put back what the patch at ADDR replaced, or LEN bytes of it |
 | `patch export FILE [--input FILE]` | write a copy of the input binary, or of `--input`, with the patches. A note names those over a relocation, which what links or loads the file writes over, and says when `--input` is not the file the database was made from |
@@ -919,7 +919,7 @@ Beside `address`, `loc` and `size`, rows have:
 |---|---|
 | `original`, `patched`, `file_offset` | in `patch ls`: the bytes before and after, and where they are in the input |
 | `was`, `now` | in a write's reply: the bytes before and after |
-| `code`, `padded` | in `patch asm`'s: the new instructions as IDA reads them; how many bytes of NOPs fill an x86 instruction it cut short |
+| `code`, `padded` | in `patch asm`'s: the new instructions as `dis` prints them; how many bytes of NOPs fill an x86 instruction it cut short |
 
 Code under a patch is read again, instruction by instruction; its
 function, names and comments stay. Notes say what doesn't: how many bytes
@@ -933,16 +933,18 @@ code changed in the functions that call it. Patches may go in any order.
 Only what Hex-Rays guesses it may word otherwise after (`int` for
 `_DWORD *`): `rda undo` brings back that too.
 
-`patch asm` takes instructions with `;` or a new line between.
+`patch asm` takes instructions as `dis` prints them, with `;` or a new
+line between. A branch's target is a name or an address (`BL _panic`,
+`jz short loc_401230`).
 
-- **AArch64's** as `dis` prints them, arm64e's pointer authentication
-  too (`PACIBSP`, `RETAB`, `BRAA`). A branch's or `ADR`'s target is a
-  name or an address (`BL _panic`, `CBZ W0, loc_1613F8`); `#N` is an
-  offset from the instruction. IDA's `#sym@PAGE` and `#sym@PAGEOFF`
-  work. A literal pool (`LDR X0, =V`) is refused.
-- **x86's** as IDA's assembler reads them, not as `dis` prints them:
-  `10h` rather than `0x10`, `ret` rather than `retn`, and no 64-bit
-  register. Write the others as bytes, with `patch bytes`.
+- **AArch64:** arm64e's pointer authentication too (`PACIBSP`, `RETAB`,
+  `BRAA`). `#N` as a target is an offset from the instruction. IDA's
+  `#sym@PAGE` and `#sym@PAGEOFF` work. A literal pool (`LDR X0, =V`) is
+  refused.
+- **x86, of 16, 32 and 64 bits:** a stack variable by its name in the
+  function at ADDR (`[rbp+var_4]`), a variable as `dis` has it
+  (`cs:counter`, `offset aHello`). The size of memory must be clear:
+  `mov dword ptr [rax], 1`.
 
 ### rda undo
 

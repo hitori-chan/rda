@@ -15,6 +15,27 @@ from .registry import command
 MAX_OPS = 8
 
 
+def instruction(ea: int) -> tuple[str, list[str]]:
+    """An instruction's mnemonic and operands as `dis` prints them."""
+    mnemonic, ops = idc.print_insn_mnem(ea), []
+    for i in range(MAX_OPS):
+        o = idc.print_operand(ea, i)
+        if not o:
+            if idc.get_operand_type(ea, i) == ida_ua.o_void:
+                break
+            continue
+        if o.startswith("="):
+            o = codeindex.variable(ea, i) or o  # `LDR X8, =0` loading a variable: its name
+        ops.append(_hex(fmt.text(names.unmangled(o))))
+    line = codeindex.text(ea)
+    head, _, rest = line.partition(" ")
+    if head.lower() == mnemonic.lower() and codeindex.normal(line) != codeindex.normal(" ".join([head, *ops])):
+        # IDA's line names what its operands don't (a system register),
+        # and leaves out what they add (`RET X30`): `find insn` reads it
+        ops = [fmt.text(o) for o in _split(rest)]
+    return mnemonic, ops
+
+
 def insn_row(ea: int) -> dict:
     """One item as `dis` prints it: an instruction (IDA's macros merged:
     `ADRL X2, powerStates`, `MOV X1, #0x4750555F53570000`), or a data item
@@ -27,23 +48,7 @@ def insn_row(ea: int) -> dict:
         r["label"] = names.qualified(ea)
     r["bytes"] = raw.hex() + ("…" if size > 16 else "")
     if ida_bytes.is_code(flags):
-        r["mnemonic"] = idc.print_insn_mnem(ea)
-        ops = []
-        for i in range(MAX_OPS):
-            o = idc.print_operand(ea, i)
-            if not o:
-                if idc.get_operand_type(ea, i) == ida_ua.o_void:
-                    break
-                continue
-            if o.startswith("="):
-                o = codeindex.variable(ea, i) or o  # `LDR X8, =0` loading a variable: its name
-            ops.append(_hex(fmt.text(names.unmangled(o))))
-        line = codeindex.text(ea)
-        head, _, rest = line.partition(" ")
-        if head.lower() == r["mnemonic"].lower() and codeindex.normal(line) != codeindex.normal(" ".join([head, *ops])):
-            # IDA's line names what its operands don't (a system register),
-            # and leaves out what they add (`RET X30`): `find insn` reads it
-            ops = [fmt.text(o) for o in _split(rest)]
+        r["mnemonic"], ops = instruction(ea)
         r["operands"] = ops
         refs = _refs(ea, ops)
         v = _virtual(ea)

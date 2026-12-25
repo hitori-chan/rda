@@ -17,7 +17,6 @@ import ida_frame
 import ida_funcs
 import ida_ida
 import ida_idp
-import ida_lines
 import ida_loader
 import ida_nalt
 import ida_name
@@ -26,7 +25,6 @@ import ida_segregs
 import ida_typeinf
 import ida_ua
 import ida_xref
-import idautils
 
 from . import before, ctx, err, fmt, frames, hooks, ida, names, relocs, target
 from .before import NODE
@@ -498,18 +496,135 @@ def _a64(ea: int, lines: list[str]) -> list[str]:
     return out
 
 
+_X86_REGISTER = re.compile(
+    r"[re]?[abcd]x|[abcd][lh]|[re]?(?:si|di|bp|sp|ip)|(?:si|di|bp|sp)l|r\d+[dwb]?|[c-gs]s"
+    r"|[xyzt]?mm\d+|st(?:\(\d\))?|k[0-7]|[cd]r\d+|bnd[0-3]",
+    re.IGNORECASE,
+)
+_X86_SEGMENT = re.compile(r"[c-gs]s", re.IGNORECASE)
+_X86_PREFIX = {"rep", "repe", "repne", "repz", "repnz", "lock", "bnd", "notrack", "xacquire", "xrelease"}
+_X86_SIZE = r"(?:(?:byte|word|dword|fword|qword|tbyte|oword|xmmword|ymmword|zmmword)\s+ptr\s+)?"
+_X86_OPERAND = re.compile(rf"(?:large\s+)?({_X86_SIZE})(?:([c-gs]s):)?\s*(.*)", re.IGNORECASE)
+_X86_FROM = re.compile(r"\((?:offset )?([^()\[\]\s]+) - (?:offset )?([^()\[\]\s]+)\)")  # `(table - base)`
+_X86_TABLE = re.compile(r"([^\s\[\]()]+)\[(.+)\]")  # IDA's `table[rax*8]`
+_X86_NUMBER = re.compile(r"(?<![\w.@$?])([0-9][0-9a-f]*)h(?![\w.@$?])", re.IGNORECASE)
+_X86_TERM = re.compile(r"[^\s\[\]+*-]+")
+# where LLVM has another name for IDA's, or the name for another one
+_X86_MNEMONIC = {(b, "retn"): "ret" for b in (16, 32, 64)} | {
+    (32, "pushf"): "pushfd",
+    (32, "popf"): "popfd",
+    (32, "iret"): "iretd",
+    (64, "iret"): "iretd",
+}
+HERE = ".Lrda"  # the label of the first instruction
+
+
+def _x86(ea: int, lines: list[str]) -> list[str]:
+    """The instructions as llvm-mc takes them, for the mode the code at `ea`
+    runs in: what a name or an address stands for made its offset from
+    `HERE` where the instruction has it relative (a branch, 64-bit data), its
+    number elsewhere. A name may stand where `dis` prints one."""
+    bits = 16 << ida.seg(ea).get_bitness()
+    f = ida.func_start(ea)
+    frame = {} if f is None else frames.shown(f)
+
+    def at(text: str, line: str) -> int:
+        return int(text, 0) if re.fullmatch(r"0x[0-9a-f]+", text, re.IGNORECASE) else _to(text, line)
+
+    def near(to: int) -> str:
+        off = to - ea
+        if bits != 64:  # it wraps around
+            off = (off + (1 << 31)) % (1 << 32) - (1 << 31)
+        return f"{HERE}{off:+#x}"
+
+    def pointer(text: str) -> bool:
+        """A name of data, which a call or a jump goes through."""
+        to = target.lookup(text) if is_name(text) else None
+        return to is not None and ida_bytes.is_data(ida_bytes.get_flags(to)) and not ida.is_extern(ida.seg(to))
+
+    def is_name(text: str) -> bool:
+        return not text[0].isdigit() and not _X86_REGISTER.fullmatch(text)
+
+    def data(op: str, line: str) -> str:
+        size, seg, rest = _X86_OPERAND.fullmatch(op).groups()
+        if not rest or "{" in rest or _X86_REGISTER.fullmatch(rest):
+            return op
+        if rest.lower().startswith("offset "):
+            return size + f"{_to(rest[7:].strip(), line):#x}"
+        flat = seg is None or seg.lower() not in ("fs", "gs")
+        rest = _X86_FROM.sub(lambda g: f"{at(g[1], line) - at(g[2], line):#x}", rest)
+        rest = _X86_TABLE.sub(r"[\2+\1]", rest)
+        if rest.startswith("[") and rest.endswith("]"):
+            terms = _X86_TERM.findall(rest)
+            regs = [x.lower() for x in terms if _X86_REGISTER.fullmatch(x)]
+            here = bits == 64 and flat and (not regs or "rip" in regs)
+            stack = any(x[-2:] in ("sp", "bp") for x in regs)
+
+            def term(g: re.Match) -> str:
+                if not is_name(g[0]):
+                    return g[0]
+                if stack and g[0] in frame:
+                    return f"({frame[g[0]]:#x})"
+                return near(_to(g[0], line)) if here else f"{_to(g[0], line):#x}"
+
+            rest = _X86_TERM.sub(term, rest)
+            if here and not regs and HERE in rest:
+                rest = f"[rip+{rest[1:]}"
+        elif is_name(rest) or (bits == 64 and (seg or "").lower() == "cs"):  # what is there, as `dis` prints it
+            rest = f"[rip+{near(at(rest, line))}]" if bits == 64 and flat else f"[{_to(rest, line):#x}]"
+        elif seg is not None:  # fs:0x28
+            rest = f"[{rest}]"
+        else:
+            return op
+        # `cs:` and `ds:` are how IDA shows a plain address
+        shown = HERE in rest or (seg or "").lower() == "ds" and not re.search(r"[bs]p\b", rest, re.IGNORECASE)
+        return size + (f"{seg}:" if seg is not None and not (flat and shown) else "") + rest
+
+    out = [f".code{bits}", f"{HERE}:"]
+    for line in lines:
+        words, rest = [], _X86_NUMBER.sub(r"0x\1", line)
+        while not words or words[-1].lower() in _X86_PREFIX:
+            w, _, rest = rest.partition(" ")
+            words.append(w)
+            rest = rest.strip()
+            if not rest:
+                break
+        m = words[-1] = _X86_MNEMONIC.get((bits, words[-1].lower()), words[-1])
+        ops = _operands(rest)
+        if m[0] in "jJ" or m.lower() == "call" or m.lower().startswith("loop"):
+            to = re.sub(r"^(?:short\s+)?(?:near\s+(?:ptr\s+)?)?", "", rest, flags=re.IGNORECASE)
+            direct = to != rest  # `near ptr`: IDA writes it before data that is called
+            plain = _X86_OPERAND.fullmatch(to)[3] == to and "[" not in to and not to.lower().startswith("far ")
+            if plain and not _X86_REGISTER.fullmatch(to) and (direct or not pointer(to)):
+                ops = [near(_to(to, line))] if to else []
+            else:
+                ops = [data(to, line)]
+        else:
+            ops = [data(o, line) for o in ops]
+        if m.lower() in ("push", "pop") and _X86_SEGMENT.fullmatch(rest) and bits != 16:
+            # in LLVM's Intel syntax this moves the stack by 2 bytes
+            words.append(f"{words.pop()}{'q' if bits == 64 else 'l'} %{rest}; .intel_syntax noprefix")
+            words, ops = [".att_syntax prefix;", *words], []
+        out.append(f"{' '.join(words)} {', '.join(ops)}".strip())
+    return out
+
+
 def _code(ea: int, size: int) -> str:
     """The instructions at [ea, ea+size), as `dis` prints them."""
+    from . import code
+
     out = []
-    for h in idautils.Heads(ea, ea + size):
-        out.append(ida_lines.tag_remove(ida_lines.generate_disasm_line(h, ida_lines.GENDSM_FORCE_CODE) or ""))
-    return "; ".join(" ".join(x.split()) for x in out)
+    for h in ida.heads(ea, ea + size):
+        mnemonic, ops = code.instruction(h)
+        out.append(f"{mnemonic} {', '.join(ops)}".strip())
+    return "; ".join(out)
 
 
 @command("patch_asm")
 def patch_asm(args: dict) -> dict:
-    """x86: IDA's assembler. AArch64: `assemble` the instructions for
-    llvm-mc (the CLI runs it), then `hex` the bytes it made."""
+    """`assemble`: the instructions for llvm-mc, which the CLI runs; then
+    `hex`, the bytes it made. IDA's own assembler is for 32-bit x86, and
+    writes other instructions than those it was given."""
     ea = exact(args["target"])
     lines = instructions(args["code"])
     if not lines:
@@ -519,21 +634,13 @@ def patch_asm(args: dict) -> dict:
     if args.get("hex") is not None:
         data = bytes.fromhex(args["hex"])
     elif ph == ida_idp.PLFM_386:
-        data = b""
-        for line in lines:
-            ok, b = idautils.Assemble(ea + len(data), line)
-            if not ok:
-                raise err.bad_args(
-                    f"patch asm: IDA's assembler takes no `{line}`",
-                    "on x86 it reads 16- and 32-bit instructions, numbers as `10h`; `rda patch bytes` writes any code",
-                )
-            data += b
+        return {"data": {"assemble": {"triple": "x86_64", "head": 2, "lines": _x86(ea, lines)}}}
     elif ph == ida_idp.PLFM_ARM and ida_ida.inf_is_64bit():
         triple = "aarch64_be" if ida_ida.inf_is_be() else "arm64e-apple-darwin"
-        return {"data": {"assemble": {"triple": triple, "lines": _a64(ea, lines)}}}
+        return {"data": {"assemble": {"triple": triple, "head": 0, "lines": _a64(ea, lines)}}}
     else:
         raise err.bad_args(
-            "patch asm assembles x86 (IDA's assembler) and AArch64 (llvm-mc)",
+            "patch asm assembles x86 and AArch64",
             'write the bytes: `rda patch bytes ADDR "…"`',
         )
     end = ea + len(data)

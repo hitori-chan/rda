@@ -282,7 +282,9 @@ pub fn patch(app: &App, s: &Session, c: &crate::cli::PatchCmd) -> Result<String>
             let lines: Vec<&str> = a["lines"]
                 .as_array()
                 .map_or_default(|l| l.iter().filter_map(Json::as_str).collect());
-            let hex = llvm_mc(app, a["triple"].as_str().unwrap_or_default(), &lines, code)?;
+            let head = a["head"].as_u64().map_or(0, |n| n as usize);
+            let triple = a["triple"].as_str().unwrap_or_default();
+            let hex = llvm_mc(app, triple, &lines, head, code)?;
             let r = s.call(
                 "patch_asm",
                 json!({"target": target, "code": code, "hex": hex}),
@@ -397,9 +399,11 @@ fn patch_export(
     ))
 }
 
-/// AArch64 instructions (`lines`, one each, their targets offsets) as
-/// llvm-mc encodes them, in hex; an error names the instruction of CODE.
-fn llvm_mc(app: &App, triple: &str, lines: &[&str], code: &str) -> Result<String> {
+/// Instructions as llvm-mc encodes them, in hex: `lines`, one each after
+/// the first `head`, which are directives. An error names the instruction
+/// of CODE. AArch64's have their targets as offsets; x86's have them from a
+/// label, so the length of each is settled in an object file.
+fn llvm_mc(app: &App, triple: &str, lines: &[&str], head: usize, code: &str) -> Result<String> {
     use std::io::Write as _;
     use std::process::{Command, Stdio};
     // CODE's instructions as patch.instructions splits them
@@ -410,13 +414,19 @@ fn llvm_mc(app: &App, triple: &str, lines: &[&str], code: &str) -> Result<String
         .map(str::to_string)
         .collect();
     let prog = app.config.text("patch.llvm_mc");
+    let x86 = triple.starts_with("x86");
+    let of = if x86 { "x86" } else { triple };
     let mut child = Command::new(&prog)
-        .args([
-            &format!("-triple={triple}"),
-            "-mcpu=apple-m4",
-            "-mattr=+mte,+sve2,+sme2",
-            "-show-encoding",
-        ])
+        .arg(format!("-triple={triple}"))
+        .args(if x86 {
+            &["-x86-asm-syntax=intel", "-filetype=obj"][..]
+        } else {
+            &[
+                "-mcpu=apple-m4",
+                "-mattr=+mte,+sve2,+sme2",
+                "-show-encoding",
+            ]
+        })
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -440,13 +450,41 @@ fn llvm_mc(app: &App, triple: &str, lines: &[&str], code: &str) -> Result<String
         let msg = rest.split_once(": error: ")?.1;
         Some((n.parse::<usize>().ok()?, msg))
     }) {
-        let at = given.get(n.wrapping_sub(1)).map_or("", String::as_str);
+        let at = given
+            .get(n.wrapping_sub(head + 1))
+            .map_or("", String::as_str);
+        return Err(Error::Usage(if msg.starts_with("ambiguous operand size") {
+            format!("patch asm: `{at}`: how wide is the memory? `dword ptr` before it says 4 bytes")
+        } else {
+            format!("patch asm: `{at}`: {msg} (llvm-mc, {of})")
+        }));
+    }
+    // laying the code out: `<unknown>:0: error: value of 3505859255 is too large for field of 4 bytes`
+    if let Some(msg) = err
+        .lines()
+        .find_map(|l| l.strip_prefix("<unknown>:0: error: "))
+    {
         return Err(Error::Usage(format!(
-            "patch asm: `{at}`: {msg} (llvm-mc, {triple})"
+            "patch asm: a target is too far away: {msg} (llvm-mc, {of})"
         )));
     }
     if !out.status.success() {
         return Err(Error::Other(format!("{prog} failed: {}", err.trim())));
+    }
+    for l in err.lines() {
+        if let Some((_, msg)) = l.split_once(": warning: ") {
+            crate::session::note(app.cli.quiet, &format!("llvm-mc: {msg}"));
+        }
+    }
+    if x86 {
+        let code = elf_code(&out.stdout)
+            .ok_or_else(|| Error::Other(format!("{prog} wrote no object file rda can read")))?;
+        return match code {
+            Ok(code) => Ok(code.iter().map(|b| format!("{b:02x}")).collect()),
+            Err(name) => Err(Error::Usage(format!(
+                "patch asm: `{name}` is no register, name or address"
+            ))),
+        };
     }
     let mut hex = String::new();
     let mut n = 0;
@@ -481,6 +519,50 @@ fn llvm_mc(app: &App, triple: &str, lines: &[&str], code: &str) -> Result<String
         )));
     }
     Ok(hex)
+}
+
+/// The code in an object file of llvm-mc's (ELF, 64-bit, little-endian), or
+/// a symbol it leaves for a linker to find.
+fn elf_code(obj: &[u8]) -> Option<std::result::Result<Vec<u8>, String>> {
+    let num = |at: usize, n: usize| -> Option<usize> {
+        let b = obj.get(at..at.checked_add(n)?)?;
+        Some(b.iter().rev().fold(0, |v, b| v << 8 | usize::from(*b)))
+    };
+    if !obj.starts_with(b"\x7fELF\x02\x01") {
+        return None;
+    }
+    let (table, count) = (num(0x28, 8)?, num(0x3c, 2)?);
+    // type, flags, offset, size, link
+    let section = |i: usize| -> Option<[usize; 5]> {
+        let at = table.checked_add(i * 64)?;
+        Some([
+            num(at + 4, 4)?,
+            num(at + 8, 8)?,
+            num(at + 24, 8)?,
+            num(at + 32, 8)?,
+            num(at + 40, 4)?,
+        ])
+    };
+    let all = (0..count).map(section).collect::<Option<Vec<_>>>()?;
+    let (progbits, symtab, rela, exec) = (1, 2, 4, 4);
+    if all.iter().any(|s| s[0] == rela) {
+        let syms = all.iter().find(|s| s[0] == symtab)?;
+        let names = all.get(syms[4])?[2];
+        // an undefined symbol: its section is 0
+        let name = (1..syms[3] / 24).find_map(|i| {
+            let at = syms[2] + i * 24;
+            (num(at + 6, 2)? == 0).then_some(())?;
+            let name = obj.get(names + num(at, 4)?..)?;
+            let name = name.split(|b| *b == 0).next()?;
+            Some(String::from_utf8_lossy(name).into_owned())
+        });
+        return Some(Err(name.unwrap_or_default()));
+    }
+    let code = all
+        .iter()
+        .find(|s| s[0] == progbits && s[1] & exec != 0)
+        .and_then(|s| obj.get(s[2]..s[2].checked_add(s[3])?))?;
+    Some(Ok(code.to_vec()))
 }
 
 /// `rda export`: the commands that make what was learned, to stdout or a

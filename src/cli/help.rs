@@ -295,7 +295,7 @@ const EXAMPLES: &[(&str, &[(&str, &str)])] = &[
             ("rda patch bytes main+0x10 '20 00 80 52'", "write bytes"),
             (
                 "rda patch asm main+0x10 'MOV W0, #0; RETAB'",
-                "assemble (AArch64: llvm-mc)",
+                "assemble, by llvm-mc",
             ),
             (
                 "rda patch export patched.macho",

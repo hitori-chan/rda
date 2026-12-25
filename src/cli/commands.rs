@@ -587,7 +587,7 @@ pub enum PatchCmd {
         #[arg(short = 'n', value_name = "N")]
         num: Option<usize>,
     },
-    /// Assemble INSN at ADDR: x86 by IDA's assembler, AArch64 by llvm-mc
+    /// Assemble INSN at ADDR, x86 or AArch64, by llvm-mc
     Asm {
         /// An address or name (rda help targets)
         #[arg(value_name = "ADDR")]

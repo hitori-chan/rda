@@ -2127,9 +2127,9 @@ fn calls_through_a_pointer_slot() {
 
 #[test]
 fn patch_asm() {
-    // AArch64 by llvm-mc: a target named as `dis` prints it, IDA's @PAGE
+    // AArch64: a target named as `dis` prints it, IDA's @PAGE
     // and @PAGEOFF, pointer authentication; one write to undo
-    let e = Env::new(&["tree.o", "hello"]);
+    let e = Env::new(&["tree.o", "hello", "btf_i386.o"]);
     e.obj("open tree.o");
     let p = e.obj(
         "patch asm _enable 'PACIBSP; BL _rd; CBZ W0, _start\nADRP X8, #_start@PAGE; ADD X8, X8, #_reset@PAGEOFF; RETAB'",
@@ -2161,7 +2161,7 @@ fn patch_asm() {
         e.fails(&["patch", "asm", "_enable", code], 2, &[says]);
     }
     assert!(e.rows("patch ls").is_empty());
-    // x86 by IDA's assembler: an instruction left half written is NOPs
+    // x86: an instruction left half written is NOPs
     e.obj("open hello");
     let p = e.obj("-d hello patch asm main+4 'xor eax, eax'");
     assert_eq!(pick(&p, "now padded"), "31c09090 2");
@@ -2169,11 +2169,55 @@ fn patch_asm() {
         &e.ok("-d hello dis main+4 -n 4"),
         &["xor     eax, eax", "nop", "mov     esi, 0x15"],
     );
-    e.fails(
-        "-d hello patch asm main 'jmp nowhere_fn'",
-        2,
-        &["IDA's assembler takes no `jmp nowhere_fn`"],
+    e.ok("-d hello undo");
+    let asm = |alias: &str, at: &str, code: &str| {
+        let p = e.obj(&["-d", alias, "patch", "asm", at, code]);
+        e.ok(&["-d", alias, "undo"]);
+        let now = p["now"].as_str().unwrap();
+        let made = now.len() - 2 * usize::try_from(p["padded"].as_u64().unwrap_or(0)).unwrap();
+        format!("{} {}", &now[..made], p["code"].as_str().unwrap())
+    };
+    for (code, bytes) in [
+        ("mov rax, 1", "48c7c001000000"),
+        (
+            "mov r9, [r9+rcx*8+0x10]; push r12; retn",
+            "4d8b4cc9104154c3",
+        ),
+        ("inc eax", "ffc0"),
+        ("call compute; mov eax, [r9]", "e8c4ffffff418b01"),
+        ("jmp short main", "ebfe"),
+    ] {
+        assert_eq!(asm("hello", "main", code), format!("{bytes} {code}"));
+    }
+    assert_eq!(
+        asm("hello", "main", "mov eax, 10h"),
+        "b810000000 mov eax, 0x10"
     );
+    for (code, says) in [
+        ("jmp nowhere_fn", "no address or name matches 'nowhere_fn'"),
+        ("mov [rax], 1", "how wide is the memory? `dword ptr`"),
+        ("bogus eax", "invalid instruction mnemonic 'bogus' (llvm-mc"),
+    ] {
+        let says = format!("patch asm: `{code}`: {says}");
+        e.fails(&["-d", "hello", "patch", "asm", "main", code], 2, &[&says]);
+    }
+    // 32-bit code: `[eax+34h]` is no `[eax+4]`, `inc eax` one byte
+    e.obj("open btf_i386.o");
+    let code = "inc eax; mov eax, [eax+0x34]; push es; retn";
+    assert_eq!(
+        asm("btf_i386", "device_errors", code),
+        format!("408b403406c3 {code}")
+    );
+    // what `dis` prints is what it takes: the same bytes again
+    for (alias, of) in [("hello", "main"), ("btf_i386", "device_print")] {
+        for r in e.rows(&format!("-d {alias} dis {of} -o jsonl")) {
+            let ops: Vec<_> = r["operands"].as_array().unwrap().iter().collect();
+            let ops: Vec<_> = ops.iter().map(|o| o.as_str().unwrap()).collect();
+            let code = format!("{} {}", r["mnemonic"].as_str().unwrap(), ops.join(", "));
+            let now = asm(alias, r["address"].as_str().unwrap(), &code);
+            assert_eq!(now.split(' ').next(), r["bytes"].as_str(), "{code}");
+        }
+    }
 }
 
 #[test]

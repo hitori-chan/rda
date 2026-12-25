@@ -41,6 +41,16 @@ def variables(f: int) -> dict[int, Variable]:
     return out
 
 
+def shown(f: int) -> dict[str, int]:
+    """What each variable's name stands for in an instruction (`var_4`: -4):
+    where it is from the return address, or from the saved frame pointer in
+    a function that has one."""
+    fi, by = ida_funcs.func_entry_info_t(), 0
+    if ida_funcs.get_func_entry_info(fi, f) and fi.get_flags() & ida_funcs.FUNC_FRAME:
+        by = fi.get_frregs()
+    return {v[0]: at + by for at, v in variables(f).items()}
+
+
 def variable(m: ida_typeinf.udm_t) -> Variable:
     kind, fields, _ = (*(m.type.serialize() or ()), None, None, None)[:3]
     return [m.name, (kind or b"").hex(), (fields or b"").hex()]
