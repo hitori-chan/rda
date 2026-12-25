@@ -90,13 +90,13 @@ def others(ea: int) -> list[int]:
     if ida.func_start(ea) == ea:
         t = ida.thunk_target(ea)
         if t is None:
-            return _stubs_of(ea)
+            return stubs_of(ea)
         si = ida.seg(t)
         if si is None or not (_is_stub(ea, t) if ida.is_extern(si) else own_target(ea) == t):
             return []
-        return [t, *(s for s in _stubs_of(t) if s != ea)]
+        return [t, *(s for s in stubs_of(t) if s != ea)]
     si = ida.seg(ea)
-    return _stubs_of(ea) if si is not None and ida.is_extern(si) else []
+    return stubs_of(ea) if si is not None and ida.is_extern(si) else []
 
 
 def own_target(f: int | None) -> int | None:
@@ -115,7 +115,7 @@ def share_type(f: int) -> None:
     si = ida.seg(f)
     if si is None or ida.is_extern(si) or ida.thunk_target(f) is not None:
         return
-    stubs = _stubs_of(f)
+    stubs = stubs_of(f)
     t, had = ida_typeinf.tinfo_t(), ida_typeinf.tinfo_t()
     if not stubs or not ida_nalt.get_tinfo(t, f) or not t.is_func():
         return
@@ -160,7 +160,7 @@ def _symbol(ea: int) -> str:
     return names.undeduplicated(names.raw(ea) or "").removeprefix("__imp_").lstrip("._")
 
 
-def _stubs_of(t: int) -> list[int]:
+def stubs_of(t: int) -> list[int]:
     """The stubs of the symbol at `t`, an import or a function of this
     image: those that refer to it, or to a pointer holding it. A thunk of
     this image's own to its own function (`j_free`, whose address the

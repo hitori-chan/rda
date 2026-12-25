@@ -937,7 +937,8 @@ Only what Hex-Rays guesses it may word otherwise after (`int` for
 
 `patch asm` takes instructions as `dis` prints them, with `;` or a new
 line between. A branch's target is a name or an address (`BL _panic`,
-`jz short loc_401230`).
+`jz short loc_401230`). For what another file has, a call or a jump goes
+to its stub; with none here, the error names its pointer.
 
 - **AArch64:** arm64e's pointer authentication too (`PACIBSP`, `RETAB`,
   `BRAA`). `#N` as a target is an offset from the instruction. IDA's

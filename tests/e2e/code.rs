@@ -2129,7 +2129,7 @@ fn calls_through_a_pointer_slot() {
 fn patch_asm() {
     // AArch64: a target named as `dis` prints it, IDA's @PAGE
     // and @PAGEOFF, pointer authentication; one write to undo
-    let e = Env::new(&["tree.o", "hello", "btf_i386.o"]);
+    let e = Env::new(&["tree.o", "hello", "btf_i386.o", "shapes"]);
     e.obj("open tree.o");
     let p = e.obj(
         "patch asm _enable 'PACIBSP; BL _rd; CBZ W0, _start\nADRP X8, #_start@PAGE; ADD X8, X8, #_reset@PAGEOFF; RETAB'",
@@ -2219,6 +2219,28 @@ fn patch_asm() {
             assert_eq!(now.split(' ').next(), r["bytes"].as_str(), "{code}");
         }
     }
+    // what another file has: its stub here, or no address to write
+    e.obj("open shapes");
+    let throws = "call std::__throw_logic_error(char const*)";
+    assert_eq!(
+        asm("shapes", "0x233b", throws),
+        format!("e890fdffff {throws}")
+    );
+    e.fails(
+        &[
+            "-d",
+            "shapes",
+            "patch",
+            "asm",
+            "main",
+            "call __cxa_finalize",
+        ],
+        2,
+        &[
+            "__cxa_finalize is in another file, and this one has no stub of it",
+            "its pointer is __cxa_finalize_ptr",
+        ],
+    );
 }
 
 #[test]

@@ -26,7 +26,7 @@ import ida_typeinf
 import ida_ua
 import ida_xref
 
-from . import before, ctx, err, fmt, frames, hooks, ida, names, relocs, target
+from . import before, ctx, err, fmt, frames, hooks, ida, imports, names, relocs, target
 from .before import NODE
 from .decomp import forget
 from .edit import exact, point
@@ -459,11 +459,32 @@ def _operands(text: str) -> list[str]:
     return [*out, cur.strip()] if cur.strip() or out else out
 
 
-def _to(text: str, line: str) -> int:
+def _to(text: str, line: str, jumps: bool = False, pc: int | None = None) -> int:
+    """The address `text` is, for an instruction that `jumps` there or not.
+    What another file has is at no address the file could use: a jump goes to
+    its stub here, or, in an object file, where the instruction at `pc` does,
+    as the linker writes that one's target."""
     try:
-        return target.must_map(target.resolve(text, fuzzy=False), text)
+        to = target.must_map(target.resolve(text, fuzzy=False), text)
     except err.Err as e:
         raise err.bad_args(f"patch asm: `{line}`: {e.msg}", e.hint) from None
+    if not _elsewhere(to) or pc is not None and any(x.to == to for x in ida.refs_from(pc)):
+        return to
+    if jumps and (stubs := imports.stubs_of(to)):
+        return stubs[0]
+    cell = next((names.raw(c) for c in imports.cells(to) if names.raw(c)), None)
+    raise err.bad_args(
+        f"patch asm: `{line}`: {text} is in another file, and this one has no stub of it"
+        if jumps
+        else f"patch asm: `{line}`: {text} is in another file: this one has no address of it",
+        f"its pointer is {cell}" if cell else None,
+    )
+
+
+def _elsewhere(ea: int) -> bool:
+    """What is at `ea` is an import, which IDA has a made-up address for. A
+    PE file's is its pointer, in the file."""
+    return ida.is_extern(ida.seg(ea)) and _file_offset(ea) < 0
 
 
 def _a64(ea: int, lines: list[str]) -> list[str]:
@@ -491,7 +512,7 @@ def _a64(ea: int, lines: list[str]) -> list[str]:
             o = ops[k]
             g = _PAGE.fullmatch(o)
             if g is not None or not o.startswith("#"):
-                to = _to(g[1] if g is not None else o, line)
+                to = _to(g[1] if g is not None else o, line, m not in _LITERAL and not m.startswith("adr"), pc)
                 off = (to & ~0xFFF) - (pc & ~0xFFF) if m == "adrp" else to - pc
                 ops[k] = f"#{off}"
         out.append(f"{mn} {', '.join(ops)}".strip())
@@ -542,7 +563,7 @@ def _x86(ea: int, lines: list[str]) -> list[str]:
     def pointer(text: str) -> bool:
         """A name of data, which a call or a jump goes through."""
         to = target.lookup(text) if is_name(text) else None
-        return to is not None and ida_bytes.is_data(ida_bytes.get_flags(to)) and not ida.is_extern(ida.seg(to))
+        return to is not None and ida_bytes.is_data(ida_bytes.get_flags(to)) and not _elsewhere(to)
 
     def is_name(text: str) -> bool:
         return not text[0].isdigit() and not _X86_REGISTER.fullmatch(text)
@@ -583,7 +604,7 @@ def _x86(ea: int, lines: list[str]) -> list[str]:
         return size + (f"{seg}:" if seg is not None and not (flat and shown) else "") + rest
 
     out = [f".code{bits}", f"{HERE}:"]
-    for line in lines:
+    for i, line in enumerate(lines):
         words, rest = [], _X86_NUMBER.sub(r"0x\1", line)
         while not words or words[-1].lower() in _X86_PREFIX:
             w, _, rest = rest.partition(" ")
@@ -598,7 +619,7 @@ def _x86(ea: int, lines: list[str]) -> list[str]:
             direct = to != rest  # `near ptr`: IDA writes it before data that is called
             plain = _X86_OPERAND.fullmatch(to)[3] == to and "[" not in to and not to.lower().startswith("far ")
             if plain and not _X86_REGISTER.fullmatch(to) and (direct or not pointer(to)):
-                ops = [near(_to(to, line))] if to else []
+                ops = [near(_to(to, line, True, None if i else ea))] if to else []
             else:
                 ops = [data(to, line)]
         else:
