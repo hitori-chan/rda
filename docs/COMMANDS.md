@@ -946,8 +946,10 @@ to its stub; with none here, the error names its pointer.
   refused.
 - **x86, of 16, 32 and 64 bits:** a stack variable by its name in the
   function at ADDR (`[rbp+var_4]`), a variable as `dis` has it
-  (`cs:counter`, `offset aHello`). The size of memory must be clear:
-  `mov dword ptr [rax], 1`.
+  (`cs:counter`, `offset aHello`), an address as rda prints it
+  (`mov edi, 00401174`). Other numbers are decimal, but for `0x10` and
+  `10h`. `$` is the instruction's own address (`jmp $`). The size of
+  memory must be clear: `mov dword ptr [rax], 1`. `db 90h` writes bytes.
 
 ### rda undo
 

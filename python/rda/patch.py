@@ -525,20 +525,24 @@ _X86_REGISTER = re.compile(
     re.IGNORECASE,
 )
 _X86_SEGMENT = re.compile(r"[c-gs]s", re.IGNORECASE)
-_X86_PREFIX = {"rep", "repe", "repne", "repz", "repnz", "lock", "bnd", "notrack", "xacquire", "xrelease"}
 _X86_SIZE = r"(?:(?:byte|word|dword|fword|qword|tbyte|oword|xmmword|ymmword|zmmword)\s+ptr\s+)?"
 _X86_OPERAND = re.compile(rf"(?:large\s+)?({_X86_SIZE})(?:([c-gs]s):)?\s*(.*)", re.IGNORECASE)
 _X86_FROM = re.compile(r"\((?:offset )?([^()\[\]\s]+) - (?:offset )?([^()\[\]\s]+)\)")  # `(table - base)`
 _X86_TABLE = re.compile(r"([^\s\[\]()]+)\[(.+)\]")  # IDA's `table[rax*8]`
 _X86_NUMBER = re.compile(r"(?<![\w.@$?])([0-9][0-9a-f]*)h(?![\w.@$?])", re.IGNORECASE)
+_X86_DECIMAL = re.compile(r"(?<![\w.@$?])[0-9]+(?![\w.@$?])")
+_X86_HERE = re.compile(r"\$\s*([+-]\s*(?:0x[0-9a-f]+|[0-9]+))?", re.IGNORECASE)  # `$+5`: from the instruction itself
 _X86_TERM = re.compile(r"[^\s\[\]+*-]+")
 # where LLVM has another name for IDA's, or the name for another one
-_X86_MNEMONIC = {(b, "retn"): "ret" for b in (16, 32, 64)} | {
+_X86_MNEMONIC = {
+    (b, name): of for b in (16, 32, 64) for name, of in (("retn", "ret"), ("retnw", "data16 ret"), ("iretw", "iret"))
+} | {
     (32, "pushf"): "pushfd",
     (32, "popf"): "popfd",
     (32, "iret"): "iretd",
     (64, "iret"): "iretd",
 }
+_X86_DATA = {"db": ".byte", "dw": ".short", "dd": ".long", "dq": ".quad"}
 HERE = ".Lrda"  # the label of the first instruction
 
 
@@ -547,9 +551,33 @@ def _x86(ea: int, lines: list[str]) -> list[str]:
     runs in: what a name or an address stands for made its offset from
     `HERE` where the instruction has it relative (a branch, 64-bit data), its
     number elsewhere. A name may stand where `dis` prints one."""
+    from . import code
+
     bits = 16 << ida.seg(ea).get_bitness()
     f = ida.func_start(ea)
     frame = {} if f is None else frames.shown(f)
+
+    def printed(text: str) -> bool:
+        """An address as rda prints one: `00401174`."""
+        if (
+            not re.fullmatch(r"[0-9a-f]{8,16}", text)
+            or text != fmt.addr(int(text, 16))
+            or not ida.mapped(int(text, 16))
+        ):
+            return False
+        if text.isdigit() and text[0] != "0":  # one with a 0 before it is no number of anyone's
+            ctx.note(f"took {text} for the address; the number is {int(text):#x}")
+        return True
+
+    def number(text: str, line: str) -> str:
+        if printed(text):
+            return text
+        if len(text) >= 8 and text[0] == "0":
+            raise err.bad_args(
+                f"patch asm: `{line}`: {text} looks like an address, and the database has none such",
+                f"for the number: {int(text)}, or 0x{text.lstrip('0') or 0}",
+            )
+        return str(int(text))  # to LLVM `010` is 8
 
     def at(text: str, line: str) -> int:
         return int(text, 0) if re.fullmatch(r"0x[0-9a-f]+", text, re.IGNORECASE) else _to(text, line)
@@ -566,15 +594,18 @@ def _x86(ea: int, lines: list[str]) -> list[str]:
         return to is not None and ida_bytes.is_data(ida_bytes.get_flags(to)) and not _elsewhere(to)
 
     def is_name(text: str) -> bool:
-        return not text[0].isdigit() and not _X86_REGISTER.fullmatch(text)
+        return not re.match(r"[+-]?\d", text) and not _X86_REGISTER.fullmatch(text)
 
     def data(op: str, line: str) -> str:
+        op = _X86_DECIMAL.sub(lambda g: number(g[0], line), op)
         size, seg, rest = _X86_OPERAND.fullmatch(op).groups()
         if not rest or "{" in rest or _X86_REGISTER.fullmatch(rest):
             return op
         if rest.lower().startswith("offset "):
             return size + f"{_to(rest[7:].strip(), line):#x}"
         flat = seg is None or seg.lower() not in ("fs", "gs")
+        if seg is None and printed(rest):
+            return size + f"{int(rest, 16):#x}"
         rest = _X86_FROM.sub(lambda g: f"{at(g[1], line) - at(g[2], line):#x}", rest)
         rest = _X86_TABLE.sub(r"[\2+\1]", rest)
         if rest.startswith("[") and rest.endswith("]"):
@@ -584,7 +615,7 @@ def _x86(ea: int, lines: list[str]) -> list[str]:
             stack = any(x[-2:] in ("sp", "bp") for x in regs)
 
             def term(g: re.Match) -> str:
-                if not is_name(g[0]):
+                if not is_name(g[0]) and not printed(g[0]):
                     return g[0]
                 if stack and g[0] in frame:
                     return f"({frame[g[0]]:#x})"
@@ -593,12 +624,14 @@ def _x86(ea: int, lines: list[str]) -> list[str]:
             rest = _X86_TERM.sub(term, rest)
             if here and not regs and HERE in rest:
                 rest = f"[rip+{rest[1:]}"
-        elif is_name(rest) or (bits == 64 and (seg or "").lower() == "cs"):  # what is there, as `dis` prints it
+        elif (
+            is_name(rest) or printed(rest) or (bits == 64 and (seg or "").lower() == "cs")
+        ):  # what is there, as `dis` prints it
             rest = f"[rip+{near(at(rest, line))}]" if bits == 64 and flat else f"[{_to(rest, line):#x}]"
         elif seg is not None:  # fs:0x28
             rest = f"[{rest}]"
         else:
-            return op
+            return size + rest
         # `cs:` and `ds:` are how IDA shows a plain address
         shown = HERE in rest or (seg or "").lower() == "ds" and not re.search(r"[bs]p\b", rest, re.IGNORECASE)
         return size + (f"{seg}:" if seg is not None and not (flat and shown) else "") + rest
@@ -606,7 +639,7 @@ def _x86(ea: int, lines: list[str]) -> list[str]:
     out = [f".code{bits}", f"{HERE}:"]
     for i, line in enumerate(lines):
         words, rest = [], _X86_NUMBER.sub(r"0x\1", line)
-        while not words or words[-1].lower() in _X86_PREFIX:
+        while not words or words[-1].lower() in code.PREFIXES:
             w, _, rest = rest.partition(" ")
             words.append(w)
             rest = rest.strip()
@@ -614,11 +647,16 @@ def _x86(ea: int, lines: list[str]) -> list[str]:
                 break
         m = words[-1] = _X86_MNEMONIC.get((bits, words[-1].lower()), words[-1])
         ops = _operands(rest)
-        if m[0] in "jJ" or m.lower() == "call" or m.lower().startswith("loop"):
+        if m.lower() in _X86_DATA:
+            words, ops = [_X86_DATA[m.lower()]], [data(o, line) for o in ops]
+        elif m[0] in "jJ" or m.lower() == "call" or m.lower().startswith("loop"):
             to = re.sub(r"^(?:short\s+)?(?:near\s+(?:ptr\s+)?)?", "", rest, flags=re.IGNORECASE)
             direct = to != rest  # `near ptr`: IDA writes it before data that is called
             plain = _X86_OPERAND.fullmatch(to)[3] == to and "[" not in to and not to.lower().startswith("far ")
-            if plain and not _X86_REGISTER.fullmatch(to) and (direct or not pointer(to)):
+            if g := _X86_HERE.fullmatch(to):
+                words[0] = f"{HERE}{i}: {words[0]}"
+                ops = [f"{HERE}{i}{g[1] or ''}"]
+            elif plain and not _X86_REGISTER.fullmatch(to) and (direct or not pointer(to)):
                 ops = [near(_to(to, line, True, None if i else ea))] if to else []
             else:
                 ops = [data(to, line)]

@@ -2190,12 +2190,23 @@ fn patch_asm() {
     ] {
         assert_eq!(asm("hello", "main", code), format!("{bytes} {code}"));
     }
-    assert_eq!(
-        asm("hello", "main", "mov eax, 10h"),
-        "b810000000 mov eax, 0x10"
-    );
+    for (code, made) in [
+        ("mov eax, 10h", "b810000000 mov eax, 0x10"),
+        ("mov eax, 010", "b80a000000 mov eax, 0xa"), // no octal
+        ("mov eax, -1", "b8ffffffff mov eax, 0xffffffff"),
+        ("nop; jmp $", "90ebfe nop; jmp short loc_4011A2"),
+        ("db 90h, 0c3h", "90c3 nop; retn"),
+        // an address as rda prints it
+        ("mov edi, 00401136", "bf36114000 mov edi, offset add"),
+    ] {
+        assert_eq!(asm("hello", "main", code), made);
+    }
     for (code, says) in [
         ("jmp nowhere_fn", "no address or name matches 'nowhere_fn'"),
+        (
+            "mov eax, [00001136]",
+            "00001136 looks like an address, and the database has none such",
+        ),
         ("mov [rax], 1", "how wide is the memory? `dword ptr`"),
         ("bogus eax", "invalid instruction mnemonic 'bogus' (llvm-mc"),
     ] {
