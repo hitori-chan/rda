@@ -895,6 +895,100 @@ fn patches_taken_back_in_any_order_leave_nothing() {
     }
 }
 
+/// A call that never returns, patched in, ends all that calls the function:
+/// the C of these is whole again after the patch, whoever gave them their
+/// prototypes, and whatever was made anew meanwhile.
+#[test]
+fn callers_go_on_again_once_a_patch_is_gone() {
+    let e = Env::new(&["patched"]);
+    let decs = || ["main", "twice", "check"].map(|f| e.ok(&format!("dec {f}")));
+    let noret = || e.ok("fn ls -f noret=true --fields address");
+    let fresh = || {
+        e.run("close --no-save"); // none open the first time
+        e.obj("open patched --fresh");
+        noret()
+    };
+    let begin = fresh();
+    let whole = |why: &str| {
+        let [main, twice, check] = decs();
+        has(&main, &["printf(", "total(", "sel("]);
+        has(&twice, &["leaf(", "return"]);
+        has(&check, &["sel(", "return"]);
+        for c in [&main, &twice, &check] {
+            assert!(
+                !c.contains("noreturn") && !c.contains("JUMPOUT"),
+                "{why}: {c}"
+            );
+        }
+        assert_eq!(noret(), begin, "{why}");
+    };
+    whole("before");
+    for typed in ["", "twice", "check"] {
+        fresh();
+        if !typed.is_empty() {
+            e.ok(&["type", "apply", typed, "int f(int n)"]);
+        }
+        e.ok("patch bytes 0x40132c e8cfffffff"); // `call sel` made `call die`
+        e.ok("dec main twice check");
+        assert_ne!(noret(), begin, "{typed:?} typed");
+        e.ok("patch rm 0x40132c");
+        whole(&format!("{typed:?} typed"));
+    }
+    fresh();
+    // the function taken away and made again over the patch, an endless loop
+    let spin = "patch bytes check ebfe";
+    let anew = || {
+        e.ok("fn rm check");
+        e.ok("fn create 0x401320 --end 0x40133f");
+    };
+    e.ok(spin);
+    anew();
+    assert_ne!(noret(), begin);
+    e.ok("patch rm check");
+    whole("made again");
+    // one that only jumps to `main` has its prototype from IDA, not from a person
+    e.ok("patch bytes check e96bfdffff");
+    anew();
+    assert!(!e.ok("export").contains("type apply"));
+    e.ok("patch rm check");
+    has(&e.ok("dec check"), &["check(__int64 a1)"]);
+    whole("a jump");
+    // but a person's `__noreturn` stays
+    e.ok(spin);
+    e.ok("type apply check 'void __noreturn f(void)'");
+    e.ok("patch rm check");
+    has(&noret(), &["00401320"]);
+}
+
+/// Taken back in parts, or with something removed meanwhile: comments of
+/// IDA's, and data that the code points into.
+#[test]
+fn what_ida_said_near_a_patch_is_as_it_was() {
+    let e = Env::new(&["patched", "offsets_x86_64.o"]);
+    e.obj("open patched");
+    e.obj("open offsets_x86_64.o");
+    let e_dis = |f: &str, at: &str| e.ok(&format!("-d {f} dis {at}"));
+    // `leaf` adds a number that is an address inside this padding
+    let padding = || e_dis("patched", "0x4011b2 -n 1");
+    has(&padding(), &["align   8"]);
+    e.ok("-d patched patch bytes leaf c3");
+    e.ok("-d patched patch rm leaf");
+    has(&padding(), &["align   8"]);
+
+    has(&e_dis("patched", "sel -n 1"), &["; switch 8 cases"]);
+    e.ok("-d patched patch bytes sel+0xf 91"); // in its jump by the table
+    e.ok("-d patched cmt rm sel");
+    e.ok("-d patched patch rm sel+0xf");
+    assert!(!e_dis("patched", "sel -n 1").contains(';'));
+
+    let call = e_dis("offsets_x86_64.o", "0x54 -n 1");
+    has(&call, &["; PIC mode"]);
+    e.ok("-d offsets_x86_64.o patch bytes 0x54 1122334455");
+    e.ok("-d offsets_x86_64.o patch rm 0x54 2");
+    e.ok("-d offsets_x86_64.o patch rm 0x56");
+    assert_eq!(e_dis("offsets_x86_64.o", "0x54 -n 1"), call);
+}
+
 /// IDA names and types some by itself: `main`, by the code that calls it; a
 /// C++ method's parameters, by its name. Neither goes with the bytes.
 #[test]

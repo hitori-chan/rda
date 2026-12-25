@@ -63,6 +63,9 @@ here are in `python/rda/`.
   that returns spreads to them, and stays (`func_noret_changed`); the
   arguments get comments with their types, and a number given to a
   pointer is shown as an address.
+- **A thunk's prototype** that IDA copies from where it jumps has that
+  one's flags: of `main` or an import it reads as a person's
+  (`is_userti`).
 - **`apply_tinfo`** on a function also writes comments on the arguments of
   its calls; `ida_nalt.set_tinfo` doesn't. `guess_tinfo` knows the
   prototype of a mangled name and of `main`; of others it guesses from the

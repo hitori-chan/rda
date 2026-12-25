@@ -379,6 +379,11 @@ def removed(ea: int) -> bool:
     return f"{ea:x}" in was and _a_persons("funcs", f"{ea:x}", was, None)
 
 
+def had_comment(ea: int, kind: str) -> bool:
+    """IDA had a comment of this kind at `ea` as the database was new."""
+    return f"{ea:x}:{kind}" in (_cached()["cmts"] or {})
+
+
 def persons(f: int, kept: bool = False) -> bool:
     """A person made the function `f`, or said something of it, its
     variables or its C, before the passes that run now: every pass asks

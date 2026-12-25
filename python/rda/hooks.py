@@ -712,10 +712,12 @@ def analysis():
     """Around a run of IDA's queued analysis: its changes are IDA's
     (origin.py), but for what a script queued; what Hex-Rays alone queued
     runs as part of its change (`hexrays()`)."""
+    from . import before
+
     if _script[0]:  # what waits as the script decompiles
         script_queues()
     if not _queued[0]:
-        with origin.scripts_analysis() if origin.by_script() else origin.watching():
+        with origin.scripts_analysis() if origin.by_script() else origin.watching(), before.later(command=True):
             yield
         if ida_auto.auto_is_ok() and origin.by_script():
             origin.by_script(False)

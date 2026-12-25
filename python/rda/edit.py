@@ -212,6 +212,7 @@ def fn_create(args: dict) -> dict:
     """A function at each of `targets` (`end`: one's last address), one
     undo point, every target checked first (`funcs.make`: the highest
     first)."""
+    from . import before
     from .funcs import fn_row, make
 
     eas = list(dict.fromkeys(exact(t) for t in args["targets"]))
@@ -227,6 +228,7 @@ def fn_create(args: dict) -> dict:
     point(
         f"fn create {' '.join(fmt.addr(ea) for ea in eas[:3])}{f' (and {len(eas) - 3} more)' if len(eas) > 3 else ''}"
     )
+    typed = {ea for ea in eas if ida_nalt.get_tinfo(ida_typeinf.tinfo_t(), ea)}
     if refused := make(eas, end):
         shown = ", ".join(fmt.addr(ea) for ea in refused[:8]) + (", …" if len(refused) > 8 else "")
         raise err.Err(
@@ -236,6 +238,9 @@ def fn_create(args: dict) -> dict:
             + (f"; `rda undo` takes back the {len(eas) - len(refused)} made" if len(refused) < len(eas) else ""),
         )
     hooks.analyse()
+    for ea in eas:
+        if ea not in typed and ida.func_start(ea) == ea:
+            before.copied(ea)
     if len(eas) == 1:
         return {"data": fn_row(eas[0], full=True)}
     rows = [fn_row(ea, full=True) for ea in eas]

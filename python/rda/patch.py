@@ -165,6 +165,8 @@ def _redo(ea: int, size: int, back: bool, noted: bool) -> None:
             there.by_hexrays()
         there.shown(h)
         ida_auto.auto_wait()
+        if back:
+            there.data_again()
         if f is not None and ida.func_start(f) == f and f not in right:  # last: any analysis may call it far again
             _right_frame(f, frame, there.facts)
         for g, what in in_c.items():  # Hex-Rays forgets the names of variables that leave the frame meanwhile
