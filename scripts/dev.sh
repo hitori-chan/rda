@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # The checks before a commit, a release, and the binary it comes with.
 #
 #   ./scripts/dev.sh check           all that needs no IDA: formats, lints, the unit, file and docs tests
@@ -7,7 +7,7 @@
 #                                    `rustup target add x86_64-unknown-linux-musl`
 #
 # The whole suite needs IDA: run `cargo test` before a release.
-set -eu
+set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ruff=ruff@0.17.8  # a new one can ask for more: raised by hand
@@ -67,21 +67,21 @@ dist() {
     triple=x86_64-unknown-linux-musl
     built=${CARGO_TARGET_DIR:-target}
     out=$built/dist
+    crates=$(cargo metadata -q --format-version 1 --locked --filter-platform $triple |
+        jq -r '.packages[] | select(.source) | "\(.name)-\(.version) \(.manifest_path)"')
     cargo build -q --release --locked --target $triple
     rm -rf "$out"
     mkdir -p "$out/rda/licenses"
     cp "$built/$triple/release/rda" LICENSE LICENSE-EXCEPTION "$out/rda"
     cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$out/rda/licenses/rust.html"
-    cargo metadata -q --format-version 1 --locked --filter-platform $triple |
-        jq -r '.packages[] | select(.source) | "\(.name)-\(.version) \(.manifest_path)"' |
-        while read -r crate manifest; do
-            to=$(realpath -m "$out/rda/licenses/$crate")
-            mkdir "$to"
-            (cd "${manifest%/*}" && find . -maxdepth 2 -type f -regextype posix-extended \
-                -iregex '.*/(licen[cs]e|unlicense|copying|copyright|notice)[^/]*' \
-                -exec cp --parents -t "$to" {} +)
-            [ -n "$(ls "$to")" ] || cp "$manifest" "$to"  # it names its licence only
-        done
+    while read -r crate manifest; do
+        to=$(realpath -m "$out/rda/licenses/$crate")
+        mkdir "$to"
+        (cd "${manifest%/*}" && find . -type f -regextype posix-extended \
+            -iregex '.*/(licen[cs]e|unlicense|copying|copyright|notice)[^/]*' \
+            -exec cp --parents -t "$to" {} +)
+        [ -n "$(ls "$to")" ] || cp "$manifest" "$to"  # it names its licence only
+    done <<<"$crates"
     tar -C "$out" --sort=name --owner=0 --group=0 --numeric-owner -czf "$out/rda-$triple.tar.gz" rda
     "$out/rda/rda" --version
     ls -l "$out/rda-$triple.tar.gz"

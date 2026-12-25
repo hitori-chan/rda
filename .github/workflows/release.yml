@@ -27,10 +27,14 @@ jobs:
           sudo apt-get install -qy musl-tools
       - run: ./scripts/dev.sh dist
       - name: a draft of the release
-        run: >
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag
-          --title "rda ${GITHUB_REF_NAME#v}" --notes ""
-          target/dist/rda-x86_64-unknown-linux-musl.tar.gz
+        run: |
+          file=target/dist/rda-x86_64-unknown-linux-musl.tar.gz
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then # run again
+            gh release upload "$GITHUB_REF_NAME" "$file" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$file" --draft --verify-tag \
+              --title "rda ${GITHUB_REF_NAME#v}" --notes ""
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
