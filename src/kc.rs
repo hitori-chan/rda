@@ -87,9 +87,11 @@ fn bad(msg: &str) -> Error {
 
 /// The bundle id of the fileset entry whose load command is at `off`.
 fn entry_name(d: &[u8], off: usize, size: usize) -> Result<String> {
-    let name = d
-        .get(off + u32_le(d, off + 24) as usize..off + size)
-        .ok_or_else(|| bad("a kext's name is past its load command"))?;
+    let at = u32_le(d, off + 24) as usize;
+    let name = (at >= 32) // what comes before it
+        .then(|| d.get(off + at..off + size))
+        .flatten()
+        .ok_or_else(|| bad("a kext's name isn't in its load command"))?;
     let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
     Ok(String::from_utf8_lossy(&name[..end]).into_owned())
 }
@@ -756,6 +758,17 @@ mod tests {
         }
         d.extend(prelink.as_bytes());
         d
+    }
+
+    #[test]
+    fn a_kexts_name_is_in_its_load_command() {
+        let mut d = fileset(&["com.apple.kernel"], PRELINK);
+        assert!(parse(&d).is_ok());
+        for at in [0u32, 8, 31, 0xffff] {
+            d[32 + 24..32 + 28].copy_from_slice(&at.to_le_bytes());
+            let e = parse(&d).unwrap_err().to_string();
+            assert!(e.contains("a kext's name isn't in"), "{at}: {e}");
+        }
     }
 
     #[test]
