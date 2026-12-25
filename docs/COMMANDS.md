@@ -913,7 +913,9 @@ Beside `address`, `loc` and `size`, rows have:
 
 Code under a patch is read again, instruction by instruction; its
 function, names and comments stay, and `patch rm` brings all of it back. A
-note counts the bytes that were code and are no instruction now.
+note counts the bytes that were code and are no instruction now, and one
+names a function that is gone, as the new code jumps into the middle of
+its first instruction: only `rda undo` brings that back.
 
 `patch asm` takes instructions with `;` or a new line between.
 

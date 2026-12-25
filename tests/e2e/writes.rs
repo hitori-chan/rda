@@ -458,6 +458,20 @@ fn a_guessed_prototype_goes_with_the_code_a_patch_replaced() {
     assert!(c.contains("return 1;") && !c.contains("a1"), "{c}");
 }
 
+/// A jump into the middle of another function's first instruction: IDA has
+/// code there alone then, and no function.
+#[test]
+fn a_function_a_patch_takes_away_is_named() {
+    let e = Env::new(&["shapes"]);
+    e.obj("open shapes");
+    let size = e.obj("fn get 0x2070")["size"].clone();
+    let gone =
+        "no function now, nor what was said of it: .strlen (00002070); `rda undo` brings it back";
+    has(&e.run("patch bytes 0x2060 7510").err, &[gone]);
+    e.ok("undo");
+    assert_eq!(e.obj("fn get 0x2070")["size"], size);
+}
+
 #[test]
 fn code_a_patch_took_away_comes_back() {
     let e = Env::new(&["hello2", "ends", "empty_base"]);
@@ -477,6 +491,14 @@ fn code_a_patch_took_away_comes_back() {
     has(&e.ok("dis add -n 6"), &["nop"]);
     e.ok("patch rm add");
     assert_eq!(e.ok("dis add -n 6"), dis);
+
+    // new code that runs on into what is behind its function
+    let size = || e.obj("fn get 0x401030")["size"].clone();
+    let before = size();
+    e.ok("patch bytes 0x401030 b8");
+    assert_ne!(size(), before);
+    e.ok("patch rm 0x401030");
+    assert_eq!(size(), before);
 
     // the stack's variables, where the patch took the room for them away
     for (file, f, patches) in [
@@ -507,23 +529,25 @@ fn code_a_patch_took_away_comes_back() {
 #[test]
 fn a_function_keeps_all_that_was_said_through_a_patch_at_its_start() {
     let e = Env::new(&["hello2", "theirs_aarch64.o"]);
-    // the patched function itself; and one that another's patch jumps into
-    for (file, f, var, line, at, patch) in [
+    // the patched function itself; and one that another's patch jumps into,
+    // or is written over
+    let word = "fourth_word";
+    for (file, f, var, line, at, patches) in [
         (
             "hello2",
             "compute",
             "a1",
             "compute+0x1d",
             "compute",
-            "b801000000",
+            vec!["b801000000"],
         ),
         (
             "theirs_aarch64.o",
-            "fourth_word",
+            word,
             "list",
             "fourth_word+0xc",
             "0x2c",
-            "02000014",
+            vec!["02000014", "000080d2c0035fd6"],
         ),
     ] {
         e.obj(&["open", file]);
@@ -549,29 +573,31 @@ fn a_function_keeps_all_that_was_said_through_a_patch_at_its_start() {
             &before[0],
             &["an argument", "a function", "a line of the C"],
         );
-        rda(&format!("patch bytes {at} {patch}"));
-        has(
-            &rda("export"),
-            &[
-                "'an argument'",
-                "'a function'",
-                "'a line of the C'",
-                "decoded",
-            ],
-        );
-        rda(&format!("fn get {f}"));
-        rda(&format!("patch rm {at}"));
-        let after = all();
-        for i in 0..3 {
-            assert_eq!(after[i], before[i], "{f}");
+        for patch in patches {
+            rda(&format!("patch bytes {at} {patch}"));
+            has(
+                &rda("export"),
+                &[
+                    "'an argument'",
+                    "'a function'",
+                    "'a line of the C'",
+                    "decoded",
+                ],
+            );
+            rda(&format!("fn get {f}"));
+            rda(&format!("patch rm {at}"));
+            let after = all();
+            for i in 0..3 {
+                assert_eq!(after[i], before[i], "{f}");
+            }
+            let work = |x: &str| {
+                x.lines()
+                    .filter(|l| !l.starts_with('#'))
+                    .map(String::from)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(work(&after[3]), work(&before[3]), "{f}");
         }
-        let work = |x: &str| {
-            x.lines()
-                .filter(|l| !l.starts_with('#'))
-                .map(String::from)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(work(&after[3]), work(&before[3]), "{f}");
         rda("close");
     }
 }

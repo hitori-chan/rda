@@ -48,6 +48,7 @@ def _runs() -> dict[int, dict]:
 _BLOB = "J"
 _PLACED = re.compile(r"(var|arg)_[0-9A-F]+$")  # a stack variable IDA names by its place
 _LOST = "C"  # by address: a patch took an instruction away there, and left none
+_END = "E"  # by a function's start: where it ended before a patch moved that
 
 
 def runs() -> list[tuple[int, bytes, bytes]]:
@@ -106,6 +107,63 @@ def _readable(ea: int, was: set[int]) -> bool:
     return ida_bytes.is_code(ida_bytes.get_flags(ea)) or _undefined(ea, was)
 
 
+class _Dropped(ida_idp.IDB_Hooks):
+    """The functions IDA drops meanwhile: {start: someone, or the file, said
+    something of it}."""
+
+    def __init__(self):
+        super().__init__()
+        self.starts = {}
+        self.moved = {}  # a function's start meanwhile (`_new_start`): its own
+        self.said = {}  # of those a patch goes over the start of
+
+    def deleting_func(self, pfn):
+        ea = pfn.start_ea
+        known = ida_bytes.has_name(ida_bytes.get_flags(ea)) or ida_nalt.is_userti(ea)
+        known = known or any(ida_funcs.get_func_cmt_ea(ea, rep) for rep in (False, True))
+        self.starts[self.moved.get(ea, ea)] = known
+        return 0
+
+    def make_again(self) -> None:
+        """Those that start in the patch, past its first instruction: what
+        runs on into one makes IDA drop it."""
+        for f in sorted(self.starts.keys() & self.said.keys()):
+            if ida.func_start(f) is None and ida_funcs.add_func(f):
+                self.said[f].again(f, True)
+        ida_auto.auto_wait()
+
+    def say(self, back: bool) -> None:
+        """Says which are gone. As a patch goes, one with nothing said of it
+        was the patch's own."""
+        gone = sorted(f for f, known in self.starts.items() if ida.func_start(f) != f and (known or not back))
+        if gone:
+            which = ", ".join(f"{names.loc(f)} ({fmt.addr(f)})" for f in gone)
+            ctx.note(
+                f"no function now, nor what was said of it: {which}; `rda undo` brings it back, `patch rm` doesn't"
+            )
+
+
+_dropped: list[_Dropped] = []  # the running patch's
+
+
+def _ends(ends: dict[int, int], back: bool) -> None:
+    """The functions of `ends`, where each ended before: IDA moves the end
+    as new code runs on into what is behind, and not back with the code. So
+    a patch notes it, and `patch rm` of the last one in the function sets it."""
+    n = ida.node(NODE, create=True)
+    for f, before in ends.items():
+        was, now = n.altval(f, _END), ida.func_end(f)
+        if now is None:
+            continue
+        if not back:
+            if now != before and not was:
+                n.altset(f, before, _END)
+        elif was and not any(f <= at < max(was, now) for at, _, _ in runs()):
+            if now != was:
+                ida_funcs.set_func_end(f, was)
+            n.altdel(f, _END)
+
+
 def _redo_code(ea: int, size: int, back: bool = False) -> None:
     """Code under new bytes: decoded again, and the decompiler told. Its
     function stays, and what people wrote beside it. IDA's own analysis
@@ -119,10 +177,17 @@ def _redo_code(ea: int, size: int, back: bool = False) -> None:
     f, after = ida.func_start(ea), ida_bytes.get_item_end(end - 1)
     stack, frame = _stack(f, after), _frame(f)[1] if f is not None else {}
     far = _is_far(f)
+    ends = {g: ida.func_end(g) for g in (f, *ida.functions(ea, end), ida.func_start(after)) if g is not None}
+    dropped = _Dropped()
+    _dropped[:] = [dropped]
+    dropped.hook()
     with hooks.analysis():
+        for g in list(ida.functions(ea + 1, end)):
+            dropped.said[g] = _Said(g)
         while h < end:
             h = _decode(h, end, was, noted, back) if _readable(h, was) else ida_bytes.get_item_end(h)
         ida_auto.auto_wait()
+        dropped.make_again()
         now = _stack(f, after)
         if now != stack and None not in (stack, now):
             _new_frame(f, frame, now - stack)
@@ -130,6 +195,9 @@ def _redo_code(ea: int, size: int, back: bool = False) -> None:
             _right_frame(f, frame, far)
         if f is not None and _guessed(f):  # from the code before
             ida_nalt.del_tinfo(f)
+        _ends(ends, back)
+    dropped.unhook()
+    dropped.say(back)
     for b, kind, text in noted:
         ida_bytes.set_cmt(b, text, kind == "repeatable")
     _say_lost(start, h, was)
@@ -274,20 +342,35 @@ def _right_frame(f: int, old: dict[int, tuple[int, str]], far: bool) -> None:
         ida_frame.del_frame_ea(f)
 
 
-def _in_c(f: int) -> list[tuple]:
-    """What people said in the C of the function at `f`, each with what
-    saves it: Hex-Rays has it by the function's start, and drops it as that
-    moves."""
-    if not ida_hexrays.init_hexrays_plugin():
-        return []
-    out = []
-    lvars = ida_hexrays.lvar_uservec_t()
-    if ida_hexrays.restore_user_lvar_settings(lvars, f):
-        out.append((ida_hexrays.save_user_lvar_settings, lvars))
-    for what in ("cmts", "numforms", "iflags", "unions", "labels"):
-        if (said := getattr(ida_hexrays, f"restore_user_{what}")(f)) is not None:
-            out.append((getattr(ida_hexrays, f"save_user_{what}"), said))
-    return out
+class _Said:
+    """What was said of the function at `f`, to say again as it is made anew:
+    its prototype (the decompiler's guess was from the code before), its
+    comments, and what people said in its C. Hex-Rays has that by the
+    function's start, and drops it as that moves."""
+
+    def __init__(self, f: int):
+        self.type = ida_typeinf.tinfo_t()
+        self.typed = not _guessed(f) and ida_nalt.get_tinfo(self.type, f)
+        self.sure = ida_typeinf.TINFO_DEFINITE if ida_nalt.is_userti(f) else ida_typeinf.TINFO_GUESSED
+        self.comments = {rep: c for rep in (False, True) if (c := ida_funcs.get_func_cmt_ea(f, rep))}
+        self.in_c = []
+        if not ida_hexrays.init_hexrays_plugin():
+            return
+        lvars = ida_hexrays.lvar_uservec_t()
+        if ida_hexrays.restore_user_lvar_settings(lvars, f):
+            self.in_c.append((ida_hexrays.save_user_lvar_settings, lvars))
+        for what in ("cmts", "numforms", "iflags", "unions", "labels"):
+            if (said := getattr(ida_hexrays, f"restore_user_{what}")(f)) is not None:
+                self.in_c.append((getattr(ida_hexrays, f"save_user_{what}"), said))
+
+    def again(self, f: int, new: bool) -> None:
+        """Said of the function at `f`; `new`: it was dropped, and made."""
+        if new and self.typed:
+            ida_typeinf.apply_tinfo(f, self.type, self.sure)
+        for rep, c in self.comments.items() if new else ():
+            ida_funcs.set_func_cmt_ea(f, c, rep)
+        for save, what in self.in_c:
+            save(f, what)
 
 
 def _new_start(start: int, after: int, jump: tuple[int, int] | None = None) -> None:
@@ -302,13 +385,10 @@ def _new_start(start: int, after: int, jump: tuple[int, int] | None = None) -> N
         for ea in (start, after)
         if ida_bytes.has_name(ida_bytes.get_flags(ea))
     ]
-    t = ida_typeinf.tinfo_t()
-    typed = not _guessed(start) and ida_nalt.get_tinfo(t, start)  # a guess was from the code before
-    sure = ida_typeinf.TINFO_DEFINITE if ida_nalt.is_userti(start) else ida_typeinf.TINFO_GUESSED
-    said = {rep: c for rep in (False, True) if (c := ida_funcs.get_func_cmt_ea(start, rep))}
+    said = _Said(start)
     more = ida.func_start(after) == start  # else `after` may be the next function's
-    in_c = _in_c(start)
     if more:
+        _dropped[0].moved[after] = start
         ida_funcs.set_func_start(start, after)
     ida_bytes.del_items(start, ida_bytes.DELIT_SIMPLE, after - start)
     if jump is not None:
@@ -317,14 +397,10 @@ def _new_start(start: int, after: int, jump: tuple[int, int] | None = None) -> N
         ida_ua.create_insn(start)
     if more and ida.func_start(after) == after:
         ida_funcs.set_func_start(after, start)
-    if ida.func_start(start) != start:
+    gone = ida.func_start(start) != start
+    if gone:
         ida_funcs.add_func(start, end)
-        if typed:
-            ida_typeinf.apply_tinfo(start, t, sure)
-        for rep, c in said.items():
-            ida_funcs.set_func_cmt_ea(start, c, rep)
-    for save, what in in_c:
-        save(start, what)
+    said.again(start, gone)
     if any((ida_name.get_name(ea), ida_name.is_public_name(ea)) != (name, public) for ea, name, public in named):
         for ea in (start, after):
             ida_name.set_name(ea, "", ida_name.SN_NOWARN)
