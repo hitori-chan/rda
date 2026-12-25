@@ -1076,6 +1076,16 @@ dec tail1 pick1
 patch rm tail1+0xc
 ");
     assert_eq!(e.ok("dec pick1"), was);
+
+    // a prototype that doesn't say `__noreturn` doesn't take it back
+    let plain = "type apply stop2 'void f(int n)'";
+    e.ok("type apply stop2 'void __noreturn f(int n)'");
+    let o = e.run(plain);
+    has(&o.err, &["IDA had stop2 as one that doesn't return"]);
+    has(&e.ok("fn ls twice2"), &["\"noret\":true"]);
+    e.ok("undo -n 2");
+    let o = e.run(plain);
+    assert!(!o.err.contains("doesn't return"), "{o:?}");
 }
 
 #[test]

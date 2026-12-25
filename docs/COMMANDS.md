@@ -754,7 +754,9 @@ fffffe000711237b  (29)  gpu-fw-early-wake-timeout-ms  refs=AGXArmFirmware::setup
   (AGXFoo *this, int n)`). It refuses one with fewer parameters than the
   mangled name declares, and to type code as data. It takes one for an
   import too: `void __noreturn stop(const char *why)` says of a Windows
-  program's what nothing in it shows, that no call of it returns.
+  program's what nothing in it shows, that no call of it returns. To
+  take that back, `rda undo` to before it: after a prototype without
+  `__noreturn`, the callers that IDA ended at the call stay so.
 - **`type field`** at an offset inside a class's base is refused, with
   the command for the base: all its derived classes see a member set
   there.

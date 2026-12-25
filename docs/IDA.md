@@ -63,6 +63,8 @@ here are in `python/rda/`.
   that returns spreads to them, and stays (`func_noret_changed`); the
   arguments get comments with their types, and a number given to a
   pointer is shown as an address.
+- **`FUNC_NORET` stays** on a function whose prototype no longer says
+  `__noreturn`, and so do its callers, cut off behind the call.
 - **A thunk's prototype** that IDA copies from where it jumps has that
   one's flags: of `main` or an import it reads as a person's
   (`is_userti`).

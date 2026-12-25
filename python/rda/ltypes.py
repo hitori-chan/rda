@@ -726,6 +726,8 @@ def type_apply(args: dict) -> dict:
                 f"{decl} is {size} bytes: from {fmt.addr(ea)} it would cover {names.qualified(sym)} at {fmt.addr(sym)}",
                 f"a smaller type, or `rda sym rm {fmt.addr(sym)}` if that name is wrong",
             )
+    old = ida_typeinf.tinfo_t()
+    stopped = (is_func and ida.is_noret(ea)) or (ida_nalt.get_tinfo(old, ea) and _says_noreturn(old))
     point(f"type apply {names.loc(ea)} {decl}")
     if size:
         ida_bytes.del_items(ea, ida_bytes.DELIT_SIMPLE, size)
@@ -736,6 +738,11 @@ def type_apply(args: dict) -> dict:
     origin.claim("protos" if is_func else "data", f"{ea:x}")
     if is_func:
         imports.share_type(ea)
+    if stopped and _says_noreturn(tif) is False:
+        ctx.note(
+            f"IDA had {names.qualified(ea)} as one that doesn't return, which this prototype doesn't say: the callers it "
+            "ended at the call stay so (`rda undo` to before a `__noreturn` you gave takes that back)"
+        )
     _forget()
     if had is not None and tif.get_nargs() < had:
         ctx.note(
@@ -753,6 +760,15 @@ def type_apply(args: dict) -> dict:
             ida_typeinf.print_tinfo("", 0, 0, ida_typeinf.PRTYPE_1LINE, got, names.qualified(ea) or "", "") or ""
         )
     return {"data": fmt.row({"address": fmt.addr(ea), "loc": names.loc(ea), "type": text or ""})}
+
+
+def _says_noreturn(t: ida_typeinf.tinfo_t) -> bool | None:
+    """Of a prototype, or a pointer to such a function (a Windows import);
+    None for another type."""
+    details = ida_typeinf.func_type_data_t()
+    if t.is_funcptr():
+        t = t.get_pointed_object()
+    return details.is_noret() if t.is_func() and t.get_func_details(details) else None
 
 
 def _forget() -> None:

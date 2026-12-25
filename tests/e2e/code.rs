@@ -288,6 +288,9 @@ fn an_imports_prototype() {
         &["void (__noreturn *stop)(const char *why)"],
     );
     assert_eq!(work("dll"), line);
+    // one that doesn't say so takes only half of that back, as in IDA
+    let o = e.run("-d dll type apply stop 'void stop(const char *why)'");
+    has(&o.err, &["IDA had stop as one that doesn't return"]);
     // elsewhere as the function
     let at = "[hex(a) for si in rda.ida.segments() if rda.ida.is_extern(si) for a in rda.ida.heads(si.start_ea, si.end_ea) \
               if ida_name.get_name(a) == 'printf'][0]";
