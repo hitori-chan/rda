@@ -2546,6 +2546,9 @@ fn call_arguments() {
     e.ok("py 'D = rda.decomp; D.EACH = 60000; D.forget(); 1'");
     let r = e.rows("--timeout 101 find calls trace --args -f 'function = relay'");
     assert_eq!(pick(&r[0], "arg0 arg1"), "a1 0x1");
+    // a time in ms that IDA's `int` can't hold
+    e.ok("py 'rda.decomp.forget(); 1'");
+    has(&e.ok("--timeout 5000000 dec relay"), &["trace(a1, 1, "]);
 }
 
 #[test]

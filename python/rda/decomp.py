@@ -310,12 +310,13 @@ def _out_of_time(t0: float) -> bool:
 
 def _budget() -> int:
     """Hex-Rays' time for one function, ms: what the command has left, less
-    time to reply (0: no limit). One function's C cannot be sliced: past
-    the command's time, IDA would go on with the command already failed."""
+    time to reply (0: no limit), 24 days at most: IDA takes an `int`. One
+    function's C cannot be sliced: past the command's time, IDA would go on
+    with the command already failed."""
     left = ctx.current().left()
     if left is None:
         return 0
-    return max(1000, int((left - max(2.0, left / 10)) * 1000))
+    return min(max(1000, int((left - max(2.0, left / 10)) * 1000)), (1 << 31) - 1)
 
 
 def _callee(hf) -> int | None:
