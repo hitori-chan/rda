@@ -52,7 +52,7 @@ cargo install --path . --locked       # into ~/.cargo/bin
 ```console
 $ rda doctor
 check           ok  detail
-rda             ok  0.55.0 at /home/me/.cargo/bin/rda
+rda             ok  0.56.0 at /home/me/.cargo/bin/rda
 ida-nexus       ok  0.15.0, protocol 11: idalib starts
 IDA             ok  /opt/ida-pro-9.5
 nexus state     ok  /home/me/.idapro/nexus
