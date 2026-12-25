@@ -1058,7 +1058,16 @@ fn types_within_types_come_back() {
     make("struct S { int s; }; struct Hs { S s; };");
     e.ok("py 'ida_typeinf.del_named_type(None, \"S\", ida_typeinf.NTF_TYPE)'");
     let says = "Hs has no size, as a type that was part of it is deleted";
-    e.fails("type create 'struct Of { Hs h; };'", 1, &[says]);
+    for one in [
+        "struct Of { Hs h; };",
+        "struct Of { Hs/**/h; };",
+        "struct Of : Self, Hs { int n; };",
+        "#define T Hs\nstruct Of { T h; };",
+    ] {
+        e.fails(&["type", "create", one], 1, &[says]);
+    }
+    let by_name = "struct Not { int Hs; Hs const *p; void (*f)(Hs); };";
+    assert_eq!(make(by_name), ["Not 24 -"]);
     e.fails("lvar retype main v3 Hs", 2, &["'Hs' has no size"]);
     e.fails("lvar retype main v3 void", 2, &["'void' has no size"]);
     assert_eq!(
@@ -1066,7 +1075,7 @@ fn types_within_types_come_back() {
         ["Hs 4 true", "Of 4 -"]
     );
     e.ok("type apply main 'int main(Gone *g, char **v)'");
-    e.ok("type rm Gone");
+    e.ok("type rm Gone Gone");
 
     // `#pragma pack`, which is on no line of the structure's
     let packed = "#pragma pack(push, 1)\nstruct P1 { char c; int n; };\n#pragma pack(2)\nstruct P2 { char c; long n; };\n#pragma pack(pop)";

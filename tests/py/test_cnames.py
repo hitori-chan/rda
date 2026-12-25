@@ -91,6 +91,20 @@ class Words(unittest.TestCase):
             ["struct", "X", "Ring<Entry>", "r", "ns::Y", "y", "int", "n", "m"],
         )
 
+    def test_by_value(self):
+        for text, want in [
+            ("struct A { Box b; };", ["Box"]),
+            ("struct A { Box/**/b; int c; };", ["Box", "int"]),
+            ("struct A { const Box volatile b; };", ["const", "Box", "volatile"]),
+            ("struct A { Box (b); };", ["Box"]),
+            ("struct A { int Box; Box *p; Box const *q; Box (*pa)[4]; void (*f)(Box); };", ["int"]),
+            ("struct A : public Box, ns::Q { int a; };", ["int", "public", "Box", "ns::Q"]),
+            ("struct A { Ring<Box *> r; `ns::B` b; };", ["Ring<Box *>", "ns::B"]),
+            ("#define T Box\nstruct A { T t; };", ["T", "define", "Box"]),
+        ]:
+            got = [n for n in cnames.by_value(text) if n not in ("struct", "A")]
+            self.assertEqual(sorted(got), sorted(want), text)
+
     def test_gone(self):
         for text, want in [
             ("#8 *next;", "void *next;"),

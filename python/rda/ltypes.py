@@ -381,14 +381,6 @@ def _fix_sizes(sizes: dict[str, int]) -> None:
         t.set_named_type(None, name, ida_typeinf.NTF_REPLACE)
 
 
-_VALUE = re.compile(r"(`[^`]+`|[A-Za-z_$][\w$]*(?:::[\w$~]+)*)(?=\s+[\w`]|\s*[{;])")
-
-
-def _by_value(text: str) -> list[str]:
-    """The names in C that may be those of a member's type, or a base's."""
-    return list(dict.fromkeys(m.group(1).strip("`") for m in _VALUE.finditer(text)))
-
-
 def sizeless(name: str) -> bool:
     """A structure one of whose parts has no size."""
     t = ida_typeinf.tinfo_t()
@@ -416,7 +408,7 @@ def type_create(args: dict) -> dict:
         sizes = _unfixed(decls)
         wanted = [n for d in decls if (n := cnames.declared(d))]
         had = {n for n in wanted if named(n) is not None}
-        if gone := next((n for n in _by_value(text) if n not in wanted and sizeless(n)), None):
+        if gone := next((n for n in cnames.by_value(text) if n not in wanted and sizeless(n)), None):
             raise err.Err(  # IDA crashes on a type made of one
                 "rejected",
                 f"{gone} has no size, as a type that was part of it is deleted",
@@ -473,7 +465,7 @@ def _holders(name: str) -> list[str]:
 
 @command("type_rm")
 def type_rm(args: dict) -> dict:
-    targets = [find(n).get_type_name() or n.strip() for n in args["targets"]]  # as IDA spells each
+    targets = list(dict.fromkeys(find(n).get_type_name() or n.strip() for n in args["targets"]))  # as IDA spells each
     held, todo = {}, list(targets)  # {what is part of others: those}
     while todo:
         n = todo.pop()

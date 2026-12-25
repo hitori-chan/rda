@@ -148,6 +148,19 @@ def types_in(decl: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+_VALUE = re.compile(r"\s*(?:(?:const|volatile)\b\s*)*+(?:[\w`$]|\(\s*[^*&\s])")  # behind a type: what has its size
+_BASES = re.compile(r"(?<!:):(?!:)([^:{};]*(?:::[^:{};]*)*)\{")
+
+
+def by_value(text: str) -> list[str]:
+    """The names in C text that may be those of a member's type, or a
+    base's: not what is pointed to. All in a `#define`."""
+    code = uncommented(text)
+    lines = " ".join(m[0] for m in _ASIDE.finditer(text) if m["comment"] and m[0].lstrip().startswith("#"))
+    out = [bare(code[a:b]) for kind, a, b in _tokens(code) if kind != "comment" and _VALUE.match(code, b)]
+    return list(dict.fromkeys(out + words(" ".join(_BASES.findall(code))) + words(lines.replace("#", " "))))
+
+
 _PRAGMA = re.compile(r'_Pragma\s*\(\s*"((?:[^"\\]|\\.)*)"\s*\)')
 
 
