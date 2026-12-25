@@ -508,14 +508,15 @@ pub fn printable(text: &str) -> String {
 }
 
 /// A message as `printable` has it, its further lines indented when one of
-/// them starts flush: a file's name with a line break in it starts no line
-/// that reads as rda's, and a caret stays under what it points to.
+/// them starts flush, or as a tip: a file's name with a line break in it
+/// starts no line that reads as rda's, and a caret stays under what it
+/// points to.
 #[must_use]
 pub fn message(text: &str) -> String {
     let text = printable(text);
     let mut lines = text.split('\n');
     let mut out = lines.next().unwrap_or_default().to_owned();
-    let flush = |l: &str| !l.is_empty() && !l.starts_with(' ');
+    let flush = |l: &str| !l.is_empty() && !l.starts_with(' ') || l.starts_with("  tip:");
     let indent = if lines.clone().any(flush) { "  " } else { "" };
     for line in lines {
         out.push('\n');
@@ -1751,6 +1752,7 @@ mod tests {
         );
         assert_eq!(message("a:\n    b\n\n  c\n"), "a:\n    b\n\n  c\n");
         assert_eq!(message("1:3: no\nfoo(\n  ^"), "1:3: no\n  foo(\n    ^");
+        assert_eq!(message("no x\n  tip: y"), "no x\n    tip: y");
     }
 
     #[test]
