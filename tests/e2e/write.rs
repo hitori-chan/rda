@@ -982,13 +982,24 @@ fn callers_go_on_again_once_a_patch_is_gone() {
 #[test]
 fn a_far_return_is_gone_with_its_patch() {
     // `retf`: IDA calls the function far, and the one that jumps there
-    let e = Env::new(&["hello"]);
+    let e = Env::new(&["hello", "far.o"]);
     e.obj("open hello");
     let c = e.ok("dec frame_dummy");
     e.ok("patch bytes register_tm_clones cb");
     e.fails("dec frame_dummy", 1, &["function frame is wrong"]);
     e.ok("patch rm register_tm_clones");
     assert_eq!(e.ok("dec frame_dummy"), c);
+
+    // one that is far by itself stays so
+    e.obj("open far.o");
+    let far = || {
+        e.ok("-d far.o py '[bool(ida_funcs.get_func_flags(idc.get_name_ea_simple(n)) & ida_funcs.FUNC_FAR) for n in (\"near1\", \"hfar\", \"both\")]'")
+    };
+    let was = far();
+    assert_eq!(was.trim(), "[false,true,true]");
+    e.ok("-d far.o patch bytes near1 cb");
+    e.ok("-d far.o patch rm near1");
+    assert_eq!(far(), was);
 }
 
 /// Taken back in parts, or with something removed meanwhile: comments of

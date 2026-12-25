@@ -345,20 +345,32 @@ def _comes_back(f: int, others: set[int]) -> bool | None:
 
 def far_no_more(functions: set[int]) -> None:
     """A function that jumped to one with a far return (x86's `retf`) in a
-    patch isn't far any more either: Hex-Rays has no C of one in 64 bits."""
+    patch isn't far any more either: Hex-Rays has no C of one in 64 bits.
+    One is far for a far return of its own, or for one it jumps on to."""
 
     def far(f: int) -> bool:
         return bool(ida_funcs.get_func_flags(f) & ida_funcs.FUNC_FAR)
 
-    todo = [f for f in functions if ida.func_start(f) == f and not far(f)]
-    while todo:
-        f = todo.pop()
-        for g in {ida.func_start(x.frm) for x in ida.refs_to(f)} - {None, f}:
-            insn = ida_ua.insn_t()
-            heads = (h for a, b in ida.chunks(g) for h in ida.heads(a, b)) if far(g) else ()
-            if far(g) and not any(ida_ua.decode_insn(insn, h) and insn.itype in _FAR_RETURNS for h in heads):
-                ida_funcs.set_func_flag(g, ida_funcs.FUNC_FAR, False)
+    def returns_far(f: int) -> bool:
+        insn = ida_ua.insn_t()
+        heads = (h for a, b in ida.chunks(f) for h in ida.heads(a, b))
+        return any(ida_ua.decode_insn(insn, h) and insn.itype in _FAR_RETURNS for h in heads)
+
+    def jumps(refs) -> list:
+        return [x for x in refs if x.type in (ida_xref.fl_JN, ida_xref.fl_JF)]
+
+    todo, seen = [f for f in functions if ida.func_start(f) == f and not far(f)], set()
+    while todo:  # those that jump on to one of these, and are far
+        for g in {ida.func_start(x.frm) for x in jumps(ida.refs_to(todo.pop()))} - {None} - seen:
+            if far(g) and not returns_far(g):
+                seen.add(g)
                 todo.append(g)
+    heads = {g: [h for a, b in ida.chunks(g) for h in ida.heads(a, b)] for g in seen}
+    on = {g: {ida.func_start(x.to) for h in hs for x in jumps(ida.refs_from(h))} - {None, g} for g, hs in heads.items()}
+    while stay := {g for g in seen if any(far(to) and to not in seen for to in on[g])}:
+        seen -= stay
+    for g in seen:
+        ida_funcs.set_func_flag(g, ida_funcs.FUNC_FAR, False)
 
 
 _FAR_RETURNS = (ida_allins.NN_retf, ida_allins.NN_retfw, ida_allins.NN_retfd, ida_allins.NN_retfq)
