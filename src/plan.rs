@@ -153,15 +153,25 @@ impl Columns {
     pub fn parse(fields: &str) -> Result<Columns> {
         let names = || fields.split(',').map(str::trim).filter(|n| !n.is_empty());
         let drops = names().next().is_some_and(|n| n.starts_with('-'));
+        let mut seen = std::collections::HashSet::new();
         let names: Vec<String> = names()
             .map(|n| n.strip_prefix('-').filter(|_| drops).unwrap_or(n).trim())
-            .filter(|n| !n.is_empty())
+            .filter(|n| !n.is_empty() && seen.insert(*n))
             .map(str::to_string)
             .collect();
         match (names.is_empty(), drops) {
             (true, _) => Err(Error::Usage(format!("--fields {fields:?} names no field"))),
             (_, true) => Ok(Columns::Drop(names)),
             (_, false) => Ok(Columns::Keep(names)),
+        }
+    }
+
+    /// Those asked for, in their order; none for `-a,b`.
+    #[must_use]
+    pub fn asked(&self) -> &[String] {
+        match self {
+            Columns::Keep(names) => names,
+            Columns::Drop(_) => &[],
         }
     }
 
@@ -293,12 +303,18 @@ impl Post {
 
     /// The rows as text, or their count.
     pub fn process(self, rows: Vec<Json>, format: Format, quiet: bool) -> Result<String> {
-        let count_only = self.count_only;
+        let (count_only, asked) = (self.count_only, self.asked());
         let rows = self.kept(rows, quiet, false)?;
         if count_only {
             return Ok(format!("{}\n", rows.len()));
         }
-        crate::render::render(&rows, format)
+        crate::render::render_fields(&rows, &asked, format)
+    }
+
+    /// The fields that `--fields` asks for.
+    #[must_use]
+    pub fn asked(&self) -> Vec<String> {
+        self.fields.as_ref().map_or_default(|c| c.asked().to_vec())
     }
 
     /// The rows that are left. `part`: there are more elsewhere, so that these

@@ -428,8 +428,9 @@ impl List<'_> {
         let (mut out, kept) = match plan.post {
             Some(p) if p.count_only => (p.process(rows, fmt, app.cli.quiet)?, page),
             Some(p) => {
+                let asked = p.asked();
                 let rows = p.kept(rows, app.cli.quiet || !first, truncated || !first)?;
-                (render::render(&rows, fmt)?, rows.len())
+                (render::render_fields(&rows, &asked, fmt)?, rows.len())
             }
             None => (render::render(&rows, fmt)?, shown),
         };
@@ -521,7 +522,16 @@ pub fn list_local(app: &App, mut rows: Vec<Json>, q: &QueryOpts, capped: bool) -
 /// One object with `--fields` applied.
 pub fn object_fields(app: &App, v: &Json, fields: Option<&str>) -> Result<String> {
     match fields {
-        Some(f) => object(app, &plan::project_object(v.clone(), f)?),
+        Some(f) => {
+            let v = plan::project_object(v.clone(), f)?;
+            match app.format(None)? {
+                fmt @ (Format::Csv | Format::Tsv) => {
+                    let columns = plan::Columns::parse(f)?;
+                    render::render_fields(&[v], columns.asked(), fmt)
+                }
+                _ => object(app, &v),
+            }
+        }
         None => object(app, v),
     }
 }

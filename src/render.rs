@@ -82,10 +82,16 @@ impl Format {
 
 /// The rows as text.
 pub fn render(rows: &[Json], format: Format) -> Result<String> {
+    render_fields(rows, &[], format)
+}
+
+/// The rows as text; `asked`: the fields of `--fields`, whose order the
+/// columns have (empty: the rows' own).
+pub fn render_fields(rows: &[Json], asked: &[String], format: Format) -> Result<String> {
     let json = |e: serde_json::Error| Error::Other(format!("write JSON: {e}"));
     Ok(match format {
-        Format::Table => render_table(rows),
-        Format::Compact => render_compact(rows),
+        Format::Table => render_table(rows, asked),
+        Format::Compact => render_compact(rows, !asked.is_empty()),
         Format::Json => serde_json::to_string_pretty(rows).map_err(json)? + "\n",
         Format::Jsonl => {
             let mut out = Vec::new();
@@ -95,8 +101,8 @@ pub fn render(rows: &[Json], format: Format) -> Result<String> {
             }
             String::from_utf8(out).map_err(|e| Error::Other(format!("write JSON: {e}")))?
         }
-        Format::Csv => render_delimited(rows, ','),
-        Format::Tsv => render_delimited(rows, '\t'),
+        Format::Csv => render_delimited(rows, asked, ','),
+        Format::Tsv => render_delimited(rows, asked, '\t'),
         Format::Ids => {
             let mut out = String::new();
             for r in rows {
@@ -423,14 +429,18 @@ pub fn size_text(bytes: u64) -> String {
     }
 }
 
-/// Columns for human layouts: `address`, `name`, then the rows' own field
-/// order (first seen); a column blank in every row is dropped.
-fn human_columns(rows: &[Json]) -> Vec<String> {
-    let keys = union_keys(rows);
+/// Columns for human layouts: those `asked` for, or `address`, `name`, then
+/// the rows' own field order (first seen); a column blank in every row is
+/// dropped.
+fn human_columns(rows: &[Json], asked: &[String]) -> Vec<String> {
     let filled = |k: &String| {
         rows.iter()
             .any(|r| r.get(k.as_str()).is_some_and(|v| !is_blank(v)))
     };
+    if !asked.is_empty() {
+        return asked.iter().filter(|k| filled(k)).cloned().collect();
+    }
+    let keys = union_keys(rows);
     let (mut cols, rest): (Vec<String>, Vec<String>) = keys
         .into_iter()
         .filter(filled)
@@ -442,20 +452,26 @@ fn human_columns(rows: &[Json]) -> Vec<String> {
 
 /// Aligned columns under a header, two spaces apart; numeric columns are
 /// right-aligned. Deterministic.
-fn render_table(rows: &[Json]) -> String {
+fn render_table(rows: &[Json], asked: &[String]) -> String {
     if rows.is_empty() {
         return "no results\n".into();
     }
     let mut out = String::new();
-    write_table(&mut out, rows, term_width(), "");
+    write_table(&mut out, rows, asked, term_width(), "");
     out
 }
 
 /// The table's lines, each after `indent`, appended to `out`; `max`: fit
 /// that many columns. Every cell's text goes in one buffer, its end and
 /// width beside it: no allocation per cell or line.
-fn write_table(out: &mut String, rows: &[Json], max: Option<usize>, indent: &str) {
-    let cols = human_columns(rows);
+fn write_table(
+    out: &mut String,
+    rows: &[Json],
+    asked: &[String],
+    max: Option<usize>,
+    indent: &str,
+) {
+    let cols = human_columns(rows, asked);
     let objects: Vec<&serde_json::Map<String, Json>> =
         rows.iter().filter_map(Json::as_object).collect();
     let numeric: Vec<bool> = cols
@@ -532,7 +548,7 @@ fn write_table(out: &mut String, rows: &[Json], max: Option<usize>, indent: &str
 #[cfg(test)]
 fn table_lines(rows: &[Json], max: Option<usize>) -> Vec<String> {
     let mut out = String::new();
-    write_table(&mut out, rows, max, "");
+    write_table(&mut out, rows, &[], max, "");
     out.lines().map(str::to_string).collect()
 }
 
@@ -552,6 +568,7 @@ pub fn render_object(map: &serde_json::Map<String, Json>) -> String {
                 write_table(
                     &mut out,
                     items,
+                    &[],
                     term_width().map(|w| w.saturating_sub(2)),
                     "  ",
                 );
@@ -579,11 +596,15 @@ pub fn render_object(map: &serde_json::Map<String, Json>) -> String {
     out
 }
 
-fn render_delimited(rows: &[Json], d: char) -> String {
+fn render_delimited(rows: &[Json], asked: &[String], d: char) -> String {
     if rows.is_empty() {
         return String::new();
     }
-    let keys = union_keys(rows);
+    let keys = if asked.is_empty() {
+        union_keys(rows)
+    } else {
+        asked.to_vec() // one that no row has too: a script counts on its place
+    };
     if keys.is_empty() {
         return String::new();
     }
@@ -625,7 +646,8 @@ fn render_delimited(rows: &[Json], d: char) -> String {
 /// One line per row. Primary fields (address, name, size, value) first, in
 /// that order; remaining fields as `k=v`, blank ones skipped. Rows with no
 /// primary fields fall back to pure `k=v` (no key is printed twice).
-fn render_compact(rows: &[Json]) -> String {
+/// `as_is`: all in the rows' own order, which `--fields` gave them.
+fn render_compact(rows: &[Json], as_is: bool) -> String {
     const PRIMARY: [&str; 4] = ["address", "name", "size", "value"];
     if rows.is_empty() {
         return "no results\n".into();
@@ -646,23 +668,29 @@ fn render_compact(rows: &[Json]) -> String {
         // bare: what a row is (its address, its name) and what it holds; a
         // row that is neither (an xref's) has all keyed
         let lead = map.contains_key("address") || map.contains_key("name");
-        if lead {
+        let bare = |out: &mut String, k: &str, v: &Json| match (k, v) {
+            ("size", Json::Number(n)) => {
+                out.push('(');
+                push_number(out, n);
+                out.push(')');
+            }
+            _ => display_into(out, v),
+        };
+        if lead && !as_is {
             for k in PRIMARY {
                 if let Some(v) = map.get(k) {
                     part(&mut out);
-                    match (k, v) {
-                        ("size", Json::Number(n)) => {
-                            out.push('(');
-                            push_number(&mut out, n);
-                            out.push(')');
-                        }
-                        _ => display_into(&mut out, v),
-                    }
+                    bare(&mut out, k, v);
                 }
             }
         }
         for (k, v) in map {
-            if !(lead && PRIMARY.contains(&k.as_str())) && !is_blank(v) {
+            if lead && PRIMARY.contains(&k.as_str()) {
+                if as_is {
+                    part(&mut out);
+                    bare(&mut out, k, v);
+                }
+            } else if !is_blank(v) {
                 part(&mut out);
                 out.push_str(k);
                 out.push('=');
@@ -1092,6 +1120,30 @@ mod tests {
         for f in [Format::Table, Format::Tree] {
             assert_eq!(render(&[], f).unwrap(), "no results\n");
         }
+    }
+
+    #[test]
+    fn asked_fields_keep_their_order() {
+        // as `--fields` leaves the rows: one lacks the first field
+        let rows = vec![
+            json!({"name": "f", "address": "10"}),
+            json!({"thunk": true, "name": "g", "address": "20"}),
+        ];
+        let asked = ["thunk", "name", "address", "nowhere"].map(String::from);
+        let out = |f| render_fields(&rows, &asked, f).unwrap();
+        assert_eq!(
+            out(Format::Csv),
+            "thunk,name,address,nowhere\n,f,10,\ntrue,g,20,\n"
+        );
+        assert_eq!(
+            out(Format::Table),
+            "thunk  name  address\n       f     10\ntrue   g     20\n"
+        );
+        assert_eq!(out(Format::Compact), "f  10\nthunk=true  g  20\n");
+        assert_eq!(
+            render(&rows, Format::Compact).unwrap(),
+            "10  f\n20  g  thunk=true\n"
+        );
     }
 
     #[test]
