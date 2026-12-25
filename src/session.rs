@@ -507,10 +507,27 @@ pub fn printable(text: &str) -> String {
     out
 }
 
+/// A message as `printable` has it, its further lines indented: a file's
+/// name with a line break in it starts no line that reads as rda's.
+#[must_use]
+pub fn message(text: &str) -> String {
+    let mut out = String::new();
+    for (i, line) in printable(text).split('\n').enumerate() {
+        if i > 0 {
+            out.push('\n');
+            if !line.is_empty() && !line.starts_with(' ') {
+                out.push_str("  ");
+            }
+        }
+        out.push_str(line);
+    }
+    out
+}
+
 /// stderr lines are `[rda] …`.
 pub fn note(quiet: bool, msg: &str) {
     if !quiet {
-        say(&format!("[rda] {}\n", printable(msg)));
+        say(&format!("[rda] {}\n", message(msg)));
     }
 }
 
@@ -1722,6 +1739,15 @@ fn build_again(db: &Db, opts: &Opts) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_starts_no_line_of_a_message() {
+        assert_eq!(
+            message("opening x\n[rda] it is signed\x1b[2K"),
+            "opening x\n  [rda] it is signed\\x1b[2K"
+        );
+        assert_eq!(message("a:\n    b\n\nc\n"), "a:\n    b\n\n  c\n");
+    }
 
     #[test]
     fn a_call_behind_its_own_commands_analysis_waits_its_own_time() {

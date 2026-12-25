@@ -309,7 +309,7 @@ pub fn cfg(app: &App, action: Option<&CfgCmd>) -> Result<String> {
             config::find_key(key).ok_or_else(|| {
                 Error::Usage(format!("unknown setting {key:?} (`rda cfg` lists them)"))
             })?;
-            Ok(format!("{}\n", app.config.get(key).0))
+            Ok(session::message(&app.config.get(key).0) + "\n")
         }
         Some(CfgCmd::Set { key, value, local }) => {
             if *local && config::find_key(key).is_some_and(|k| k.kind == config::Kind::Program) {

@@ -551,7 +551,7 @@ pub fn object(app: &App, v: &Json) -> Result<String> {
 #[must_use]
 pub fn message(app: &App, msg: &str) -> String {
     if app.format(None).is_ok_and(Format::is_human) {
-        format!("{msg}\n")
+        crate::session::message(msg) + "\n"
     } else {
         format!("{}\n", serde_json::json!({"ok": true, "msg": msg}))
     }

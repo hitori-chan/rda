@@ -6,7 +6,7 @@ use rda::app::App;
 use rda::cli;
 use rda::cmds::{self, Sessions};
 use rda::error::{Error, exitcode};
-use rda::session::{printable, say};
+use rda::session::{message, say};
 
 /// A large answer is a tree of small allocations (300 000 rows: about two
 /// million): mimalloc parses, renders and frees it a fifth faster than the
@@ -100,9 +100,9 @@ fn error(msg: &str, tips: &[String]) {
     } else {
         Default::default()
     };
-    let mut out = format!("{err}error:{err:#} {}\n", printable(msg));
+    let mut out = format!("{err}error:{err:#} {}\n", message(msg));
     for t in tips {
-        out.push_str(&format!("  {tip}tip:{tip:#} {}\n", printable(t)));
+        out.push_str(&format!("  {tip}tip:{tip:#} {}\n", message(t)));
     }
     say(&out);
 }
