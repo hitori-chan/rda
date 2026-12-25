@@ -657,13 +657,15 @@ def _declared(name: str) -> str:
     names that aren't C's in backquotes; a comment of it or of a member,
     which IDA prints to its line's end (`///< …`), closed (`/**< … */`),
     one of several lines made one."""
-    from .ltypes import c_text, find
+    from .ltypes import c_text, find, packing
 
     lines = (
         _COMMENT.sub(lambda m: f"{m[1]}/**{m[2]} {m[3].replace('*/', '* /')} */", s.strip())
         for s in c_text(name, find(name), quoted=True).splitlines()
     )
-    return re.sub(r" \*/ /\*\*<? ", " ", " ".join(lines))
+    c = re.sub(r" \*/ /\*\*<? ", " ", " ".join(lines))
+    n = packing(find(name))
+    return f'_Pragma("pack(push, {n})") {c} _Pragma("pack(pop)")' if n else c
 
 
 def _renames(base: dict, new: dict[int, str]) -> list[tuple[int, str]]:

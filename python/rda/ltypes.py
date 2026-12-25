@@ -129,6 +129,14 @@ def _members(t: ida_typeinf.tinfo_t) -> list[_Member]:
     return [_Member(m) for m in udt] if t.get_udt_details(udt) else []
 
 
+def packing(t: ida_typeinf.tinfo_t) -> int:
+    """The `#pragma pack` that a structure or a union was declared under, in
+    bytes; 0 for none. IDA's C of it doesn't say (`c_text`)."""
+    udt = ida_typeinf.udt_type_data_t()
+    has = t.is_udt() and not t.is_typedef() and t.get_udt_details(udt) and not (t.is_struct() and t.is_fixed_struct())
+    return 1 << udt.pack - 1 if has and udt.pack else 0
+
+
 def c_text(name: str, t: ida_typeinf.tinfo_t, quoted: bool = False) -> str:
     """`t` as C: members indented, each structure member's offset in a
     comment (a fixed layout's `__at(…)` says it already). `quoted`: names
@@ -201,6 +209,8 @@ def describe(name: str, t: ida_typeinf.tinfo_t) -> dict:
         t.get_enum_details(edt)
         r["values"] = [{"name": e.name, "value": fmt.hx(e.value)} for e in edt]
     r["code"] = c_text(name, t)
+    if n := packing(t):
+        r["code"] = f"#pragma pack(push, {n})\n{r['code']}\n#pragma pack(pop)"
     return r
 
 
@@ -379,9 +389,10 @@ def type_create(args: dict) -> dict:
     with no `__at`: the members in order, the structure that big), and
     names of any language's (`struct Ring<Entry> {…}`, `ns::Name`), in
     backquotes if need be. Nothing changes when any declaration fails."""
-    texts = [quoted(args["c"])]
-    if args["c"] != texts[0]:  # its parser finds `Outer::Inner`, made in the same text, by the bare name alone
-        texts.append(args["c"])
+    c = cnames.pragmas(args["c"])
+    texts = [quoted(c)]
+    if c != texts[0]:  # its parser finds `Outer::Inner`, made in the same text, by the bare name alone
+        texts.append(c)
     bad = None
     for text in texts:
         decls = cnames.declarations(cnames.spread(text))

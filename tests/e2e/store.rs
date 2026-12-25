@@ -1007,8 +1007,10 @@ fn types_within_types_come_back() {
     assert_eq!(make(fresh), ["fresh 4 true", "fresh_t 4 true"]);
     // C's own lines, characters, and a type made in the same text
     assert_eq!(
-        make("#define BYTES 6 // a { in it\nstruct Pkt { char to[BYTES]; int len; };"),
-        ["Pkt 12 -"]
+        make(
+            "#define BYTES 6 // a { in it\n#pragma pack(push, 1)\nstruct Pkt { char to[BYTES]; int len; };"
+        ),
+        ["Pkt 10 -"]
     );
     assert_eq!(
         make("enum Tok { OPEN = '{', COMMA = ',', SEMI = ';' };"),
@@ -1046,6 +1048,14 @@ fn types_within_types_come_back() {
     );
     e.ok("type rm Gone");
 
+    // `#pragma pack`, which is on no line of the structure's
+    let packed = "#pragma pack(push, 1)\nstruct P1 { char c; int n; };\n#pragma pack(2)\nstruct P2 { char c; long n; };\n#pragma pack(pop)";
+    assert_eq!(make(packed), ["P1 5 -", "P2 10 -"]);
+    assert_eq!(make("struct P0 { char c; int n; };"), ["P0 8 -"]);
+    has(
+        &e.ok("type get P2 --format c"),
+        &["#pragma pack(push, 2)\nstruct P2\n{\n"],
+    );
     // one with a part deleted in IDA's window: a name alone, and what comes after it
     make("struct S { int s; }; struct Cut { S s; }; struct Cuts { Cut *c; };");
     e.ok("py 'ida_typeinf.del_named_type(None, \"S\", ida_typeinf.NTF_TYPE)'");

@@ -742,7 +742,9 @@ fffffe000711237b  (29)  gpu-fw-early-wake-timeout-ms  refs=AGXArmFirmware::setup
 
 - **`type create`** takes IDA's extensions: `struct __fixed(0x1e58) X {
   __at(0x550) Y *p; };`, and `__fixed(N)` without `__at` to lay the
-  members out in order. An error changes nothing, and names the member.
+  members out in order; and C's `#pragma pack`, on one line with others
+  as `_Pragma("pack(push, 1)")`. An error changes nothing, and names the
+  member.
 - **A name that isn't C's** works as it is when it is one of C++'s or
   Go's (`struct geo::Ring<int> {…}`, `main.Hello *h`), and in backquotes
   whatever it is: `` `(anonymous namespace)::Impl` *p ``. `export`

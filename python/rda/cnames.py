@@ -139,6 +139,15 @@ def types_in(decl: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+_PRAGMA = re.compile(r'_Pragma\s*\(\s*"((?:[^"\\]|\\.)*)"\s*\)')
+
+
+def pragmas(text: str) -> str:
+    """C's `_Pragma("pack(push, 1)")`, which fits in a line with others, as
+    the line `#pragma pack(push, 1)`."""
+    return _PRAGMA.sub(lambda m: f"\n#pragma {m[1]}\n", text)
+
+
 def uncommented(text: str) -> str:
     """`text` with a space for each comment."""
     return _ASIDE.sub(lambda m: " " if m["comment"] else m[0], text)
