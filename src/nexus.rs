@@ -763,6 +763,33 @@ pub fn claim(idb: &Path, quiet: bool) -> Result<Claim> {
 /// Waiting for another rda is said after this.
 const WAITING: Duration = Duration::from_secs(3);
 
+fn absolute(p: &Path) -> PathBuf {
+    std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
+/// `ida-nexus`, to start in a folder of its own: IDA's Python refuses one
+/// with a sitecustomize.py, which someone else's may bring. What the
+/// caller's environment says from the caller's folder stays true.
+pub fn elsewhere(nexus: &Path) -> Command {
+    let on_path = nexus.components().count() == 1;
+    let mut cmd = Command::new(if on_path {
+        nexus.to_path_buf()
+    } else {
+        absolute(nexus)
+    });
+    cmd.current_dir("/");
+    for name in ["PATH", "PYTHONPATH", "IDAUSR", "IDADIR"] {
+        let Some(all) = std::env::var_os(name).filter(|v| !v.is_empty()) else {
+            continue;
+        };
+        let paths = std::env::split_paths(&all).map(|p| absolute(&p));
+        if let Ok(all) = std::env::join_paths(paths) {
+            cmd.env(name, all);
+        }
+    }
+    cmd
+}
+
 /// Start `ida-nexus worker` on `input` (a binary, or an `.i64`) and wait
 /// until it answers: as long as it works at it (a swapping machine takes
 /// minutes), until it has done nothing for `wait`. The caller has the
@@ -778,17 +805,8 @@ pub fn spawn(
     quiet: bool,
 ) -> Result<Instance> {
     let suffix = random_suffix()?;
-    // not in the user's folder: IDA's Python refuses to start in one with a
-    // sitecustomize.py, which someone else's may bring
-    let absolute = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
-    let named = nexus.components().count() == 1; // found on PATH
-    let mut cmd = Command::new(if named {
-        nexus.to_path_buf()
-    } else {
-        absolute(nexus)
-    });
-    cmd.current_dir("/")
-        .env("IDA_NEXUS_STATE_DIR", absolute(&state_dir()));
+    let mut cmd = elsewhere(nexus);
+    cmd.env("IDA_NEXUS_STATE_DIR", absolute(&state_dir()));
     cmd.arg("worker").arg(input).args([
         "--managed",
         "--record-suffix",

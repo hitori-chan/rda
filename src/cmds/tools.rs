@@ -361,7 +361,7 @@ pub fn doctor(app: &App) -> Result<String> {
     } else {
         format!(" ({nexus_cmd})")
     };
-    let probe = Command::new(&nexus_cmd)
+    let probe = nexus::elsewhere(Path::new(&nexus_cmd))
         .args(["worker", "--probe"])
         .output();
     match (probe, release) {

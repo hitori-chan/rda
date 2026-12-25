@@ -812,6 +812,21 @@ fn a_folder_from_elsewhere_runs_nothing() {
     let mut c = e.cmd(&["-d", "hello", "py", "print(open('made', 'w').write('x'))"]);
     assert!(c.current_dir(&sub).output().unwrap().status.success());
     assert!(sub.join("made").exists() && !e.work().join("ran").exists());
+    has(&e.ok("doctor --format table"), &["ida-nexus       ok"]);
+    assert!(!e.work().join("ran").exists());
+    // what the environment says from the caller's folder stays true
+    let bin = e.work().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let launcher = bin.join("mine");
+    let script = "#!/bin/sh\necho 1 >> \"$0.ran\"\nexec ida-nexus \"$@\"\n";
+    std::fs::write(&launcher, script).unwrap();
+    std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755)).unwrap();
+    e.ok("cfg set nexus.cmd mine");
+    e.ok("close");
+    let path = format!("bin:{}", std::env::var("PATH").unwrap());
+    let o = e.run_with("-d hello fn ls --count", ("PATH", &path));
+    assert_eq!(o.code, 0, "{o:?}");
+    assert!(bin.join("mine.ran").exists());
 }
 
 #[test]
