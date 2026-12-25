@@ -379,17 +379,19 @@ def far_no_more(functions: set[int]) -> None:
         heads = (h for a, b in ida.chunks(f) for h in ida.heads(a, b))
         return any(ida_ua.decode_insn(insn, h) and insn.itype in _FAR_RETURNS for h in heads)
 
-    def jumps(refs) -> list:
-        return [x for x in refs if x.type in (ida_xref.fl_JN, ida_xref.fl_JF)]
+    def jumps(refs) -> list[tuple[int, int]]:
+        return [(x.frm, x.to) for x in refs if x.type in (ida_xref.fl_JN, ida_xref.fl_JF)]
 
     todo, seen = [f for f in functions if ida.func_start(f) == f and not far(f)], set()
     while todo:  # those that jump on to one of these, and are far
-        for g in {ida.func_start(x.frm) for x in jumps(ida.refs_to(todo.pop()))} - {None} - seen:
+        for g in {ida.func_start(frm) for frm, _ in jumps(ida.refs_to(todo.pop()))} - {None} - seen:
             if far(g) and not returns_far(g):
                 seen.add(g)
                 todo.append(g)
     heads = {g: [h for a, b in ida.chunks(g) for h in ida.heads(a, b)] for g in seen}
-    on = {g: {ida.func_start(x.to) for h in hs for x in jumps(ida.refs_from(h))} - {None, g} for g, hs in heads.items()}
+    on = {
+        g: {ida.func_start(to) for h in hs for _, to in jumps(ida.refs_from(h))} - {None, g} for g, hs in heads.items()
+    }
     while stay := {g for g in seen if any(far(to) and to not in seen for to in on[g])}:
         seen -= stay
     for g in seen:

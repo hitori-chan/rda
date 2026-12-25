@@ -1043,7 +1043,7 @@ for h in u.Heads():
 #[test]
 fn a_far_return_is_gone_with_its_patch() {
     // `retf`: IDA calls the function far, and the one that jumps there
-    let e = Env::new(&["hello", "far.o"]);
+    let e = Env::new(&["hello", "far.o", "noret_switch.o"]);
     e.obj("open hello");
     let c = e.ok("dec frame_dummy");
     e.ok("patch bytes register_tm_clones cb");
@@ -1061,6 +1061,14 @@ fn a_far_return_is_gone_with_its_patch() {
     e.ok("-d far.o patch bytes near1 cb");
     e.ok("-d far.o patch rm near1");
     assert_eq!(far(), was);
+
+    // one that several call, and one jumps to
+    e.obj("open noret_switch.o");
+    let far = "-d noret_switch.o py '[idc.get_func_name(f) for f in idautils.Functions() if ida_funcs.get_func_flags(f) & ida_funcs.FUNC_FAR]'";
+    e.ok("-d noret_switch.o patch bytes stop2 cb");
+    assert_eq!(e.ok(far).trim(), r#"["stop2","jump2"]"#);
+    e.ok("-d noret_switch.o patch rm stop2");
+    assert_eq!(e.ok(far).trim(), "[]");
 }
 
 /// Taken back in parts, or with something removed meanwhile: comments of
