@@ -86,8 +86,10 @@ Methods and selectors work in `find calls` and `cg callers` too, slots in
 ## Types
 
 Type arguments are C: `int`, `char *`, `uint32_t[4]`, `AGXFirmware *`.
-Names with template arguments work anywhere C does (`Ring<Entry> [4]`,
-`void (*)(Ring<A, B> *)`), whatever their spacing.
+Names of C++ and Go work as they are (`geo::Circle *`, `main.Hello`,
+`void (*)(Ring<A, B> *)`), template arguments in any spacing. Any other
+name goes in backquotes: `` '`(anonymous namespace)::Impl` *' ``, in
+single quotes for the shell.
 
 ## List options
 

@@ -31,7 +31,7 @@ import ida_nalt
 import ida_name
 import ida_typeinf
 
-from . import ida
+from . import cnames, ida
 
 _NODE = "$ rda ida's"
 _TAGS = {"names": "n", "funcs": "f", "protos": "t", "data": "t", "line": "c", "repeatable": "r"}
@@ -52,6 +52,12 @@ def crc(s: str) -> int:
 
 def type_text(t: ida_typeinf.tinfo_t) -> str:
     return t._print(None, ida_typeinf.PRTYPE_1LINE) or str(t)
+
+
+def c_of(t: ida_typeinf.tinfo_t) -> str:
+    """A type as C that IDA reads back whatever the names in it: those that
+    aren't C's in backquotes."""
+    return cnames.quoted(t._print(None, ida_typeinf.PRTYPE_1LINE | ida_typeinf.PRTYPE_QUOTE_NAMES) or str(t))
 
 
 def _name(ea: int) -> int | None:

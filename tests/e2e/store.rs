@@ -865,6 +865,101 @@ fn databases_named_from_elsewhere() {
     );
 }
 
+/// An export makes every type again whatever its name (C++'s, Rust's, any
+/// text), its members' comments on the members they are of, and types that
+/// point to each other.
+#[test]
+fn types_of_any_name_come_back() {
+    let e = Env::new(&["shapes", "literals"]);
+    e.obj("open shapes");
+    // a namespace's, and one within a structure: both are told
+    assert_eq!(
+        col(
+            &e.rows("type create 'namespace geo { struct In { struct Er { int a; } e; }; }'"),
+            "name"
+        ),
+        ["geo::In::Er", "geo::In"]
+    );
+    e.obj("type field geo::Circle 0x8 radius double");
+    for c in [
+        // each names the other; a typedef of a structure not made yet; one holding another by its typedef
+        "struct a { struct b *next; int n; }; struct b { struct a up; };",
+        "struct node; typedef struct node node_t; struct node { node_t *next; }; struct list { node_t first; };",
+        "typedef void (*cb)(struct a *, geo::Circle *);",
+        "struct user { cb f; geo::Circle c; std::Vec<int, char *> *v; };",
+        "enum mode { OFF, ON, /**< it runs */ LAST = 9 };",
+        "struct seen { int x; int y; /**< from the top; in rows */ int z; };",
+        "struct `(anonymous namespace)::Impl` { `a b` *p; `main.T` *t; int `~x`; int `operator==`; };",
+        "struct /*VFT*/ ns::V_vtbl { void (*f)(struct a *); };",
+        r"struct `x\`y\\{` { `x\`y\\{` *self; };",
+    ] {
+        let made = "struct std::Vec<int,char *> { int n; }; struct `a b` { int c; }; struct `main.T` { int d; };";
+        if c.starts_with("struct user") {
+            e.obj(&["type", "create", made]);
+        }
+        e.rows(&["type", "create", c]);
+    }
+    // a name that only backquotes tell from the C around it
+    e.fails(
+        "type apply main 'int main(q r *i)'",
+        2,
+        &["what is wrong: `int main(q r *i);`: unknown type q, r\n"],
+    );
+    e.ok("type apply main 'int main(`(anonymous namespace)::Impl` *i, `a b` *v)'");
+    e.ok("lvar retype main v 'geo::Circle *'");
+    e.ok("type apply sub_2910 'void f(geo::Circle *this, std::Vec<int,char*> *v)'");
+    let cmts = |db: &str, t: &str| -> Vec<Json> {
+        let py = format!(
+            "import json; t = ida_typeinf.tinfo_t(); t.get_named_type(None, {t:?}); \
+             d = ida_typeinf.enum_type_data_t() if t.is_enum() else ida_typeinf.udt_type_data_t(); \
+             t.get_enum_details(d) if t.is_enum() else t.get_udt_details(d); \
+             print(json.dumps([m.cmt for m in d]))"
+        );
+        serde_json::from_str(&e.ok(&["-d", db, "py", &py])).unwrap()
+    };
+    assert_eq!(cmts("shapes", "mode"), ["", "it runs", ""]);
+    assert_eq!(cmts("shapes", "seen"), ["", "from the top; in rows", ""]);
+    e.ok("export --out notes.rda");
+    std::fs::copy(e.work().join("shapes"), e.work().join("again")).unwrap();
+    e.obj("open again --name b");
+    let replay = e.ok("-d b batch notes.rda");
+    assert!(!replay.contains("error"), "{replay}");
+    // but for the types declared ahead of their members, and so the order
+    let body = |t: &str| -> Vec<String> {
+        let ahead = |l: &str| l.starts_with("type create 'struct ") && !l.contains('{');
+        let lines = t.lines().filter(|l| !l.starts_with('#') && !ahead(l));
+        let mut lines: Vec<String> = lines.map(str::to_string).collect();
+        lines.sort();
+        lines
+    };
+    has(&e.file("notes.rda"), &["type create 'struct b;'\n"]);
+    let text = body(&e.file("notes.rda"));
+    assert_eq!(text.len(), 21, "{text:#?}");
+    assert_eq!(body(&e.ok("-d b export")), text);
+    assert_eq!(cmts("b", "mode"), ["", "it runs", ""]);
+    assert_eq!(cmts("b", "seen"), ["", "from the top; in rows", ""]);
+    assert_eq!(
+        e.ok("-d b type get ns::V_vtbl"),
+        e.ok("type get ns::V_vtbl")
+    );
+    e.ok("-d b close");
+
+    // every type the programs have, IDA's own among them
+    e.obj("open literals --name rust");
+    for db in ["shapes", "rust"] {
+        let py = r#"
+import importlib
+m = lambda n: importlib.import_module(rda.__name__ + '.' + n)
+A, L, O = m('annot'), m('ltypes'), m('origin')
+for n in [n for n, _ in L._types()]:
+    was = O.one_line(n, L.find(n)); L.type_create({'c': A._declared(n)}); now = O.one_line(n, L.find(n))
+    if now != was: print(was, '->', now)
+print('done')
+"#;
+        assert_eq!(e.ok(&["-d", db, "py", py]).trim(), "done");
+    }
+}
+
 #[test]
 fn export_and_restore() {
     let e = Env::new(&["hello"]);
@@ -984,8 +1079,8 @@ fn export_and_restore() {
         &[
             "patch bytes 004011a9 be16000000\n",
             "type create 'struct ring { /* 0x0 */ int head; /**< next /* in * / ring */ /* 0x4 */ int tail; ",
-            "Box<int,char> box;",
-            "'int(Box<int,char> *b, int n)'",
+            "`Box<int,char>` box;",
+            "'int(`Box<int,char>` *b, int n)'",
             "'int(int x, int y)'", // IDA 9.5 drops the names of a prototype without one
             "sym rename 00401",
             " add_two\n",
@@ -1001,7 +1096,7 @@ fn export_and_restore() {
         ],
     );
     assert!(
-        text.find("struct Box<int,char> {").unwrap() < text.find("struct ring {").unwrap(),
+        text.find("struct `Box<int,char>` {").unwrap() < text.find("struct ring {").unwrap(),
         "{text}"
     );
     // a new database of the same binary gets all of it back (opened by

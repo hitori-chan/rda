@@ -65,6 +65,7 @@ _SHOWN_MAX = 2000  # functions one item's write logs; past it, the C starts over
 _c_held = [False]  # this process made or read C (`hold_c`): what a write changes in it is worth finding
 _settled: list[int] = []  # items whose name or type Hex-Rays changed as rda decompiled (`settling`)
 _ti_before: dict = {}  # an address's type as Hex-Rays starts changing it
+_made: list[dict[str, bool]] = []  # local types made or changed, while asked for (`types_made`)
 _its_types: dict[str, tuple] = {}  # local types it added as rda decompiled: name → (ordinal, definition) (`put_back`)
 
 
@@ -382,6 +383,9 @@ class _Hooks(ida_idp.IDB_Hooks):
     def local_types_changed(self, ltc, ordinal, name):
         _types()
         _rev["local"] += 1
+        if name and ltc in (ida_idp.LTC_ADDED, ida_idp.LTC_EDITED):
+            for made in _made:
+                made.setdefault(name, ltc != ida_idp.LTC_ADDED)
         if _hexrays[0] and ltc == ida_idp.LTC_ADDED and name:
             _its_types[name] = (ordinal, None)
         elif ltc == ida_idp.LTC_DELETED:
@@ -780,6 +784,18 @@ def put_back() -> None:
 def local_types_revision() -> int:
     install()
     return _rev["local"]
+
+
+@contextlib.contextmanager
+def types_made():
+    """The local types IDA makes or changes meanwhile: name → there before."""
+    install()
+    made: dict[str, bool] = {}
+    _made.append(made)
+    try:
+        yield made
+    finally:
+        _made.remove(made)
 
 
 def text_revision() -> int:

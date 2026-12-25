@@ -234,7 +234,8 @@ fn addr(a: &str) -> String {
 
 /// The name a declaration `type create` takes declares: `struct
 /// __fixed(0x40) Foo { … }`, `struct PoolClass<A>;`, `typedef int BOOL;`,
-/// `typedef void (__fastcall *cb)(int);`. None: not one of those.
+/// `typedef void (__fastcall *cb)(int);`, its name in backquotes or not.
+/// None: not one of those.
 fn type_name(decl: &str) -> Option<String> {
     let mut s = String::with_capacity(decl.len());
     let mut rest = decl;
@@ -280,6 +281,9 @@ fn type_name(decl: &str) -> Option<String> {
     if !kw {
         return None;
     }
+    if let Some((name, _)) = quoted(t) {
+        return Some(name);
+    }
     let mut name = String::new();
     let mut depth = 0;
     for (i, c) in t.char_indices() {
@@ -294,6 +298,19 @@ fn type_name(decl: &str) -> Option<String> {
         name.push(c);
     }
     (!name.is_empty()).then_some(name)
+}
+
+/// The name in backquotes that `t` starts with, and what is after it.
+fn quoted(t: &str) -> Option<(String, &str)> {
+    let mut chars = t.strip_prefix('`')?.chars();
+    let mut name = String::new();
+    loop {
+        match chars.next()? {
+            '`' => return Some((name, chars.as_str())),
+            '\\' => name.push(chars.next()?),
+            c => name.push(c),
+        }
+    }
 }
 
 fn skip_parens(t: &str) -> &str {
@@ -318,10 +335,15 @@ fn skip_parens(t: &str) -> &str {
 
 fn last_ident(t: &str) -> Option<String> {
     let t = t.trim_end();
+    if t.ends_with('`') {
+        let mut starts = t.match_indices('`').map(|(i, _)| quoted(&t[i..]));
+        let whole = starts.find(|q| q.as_ref().is_some_and(|(_, rest)| rest.is_empty()));
+        return whole.flatten().map(|(name, _)| name);
+    }
     let start = t
         .char_indices()
         .rev()
-        .take_while(|(_, c)| c.is_ascii_alphanumeric() || *c == '_' || *c == '$')
+        .take_while(|(_, c)| c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | ':'))
         .last()
         .map(|(i, _)| i)?;
     Some(t[start..].to_string())
@@ -397,6 +419,10 @@ mod tests {
                 "typedef void (__fastcall *callback)(int, char *);",
                 "callback",
             ),
+            ("typedef int ns::len;", "ns::len"),
+            ("struct __fixed(0x8) `a<b; c>` { int x; };", "a<b; c>"),
+            ("typedef `ns::T` *`x \\` y`[4];", "x ` y"),
+            ("typedef void (*`ns::cb`)(int);", "ns::cb"),
         ] {
             assert_eq!(type_name(decl).as_deref(), Some(name), "{decl}");
         }

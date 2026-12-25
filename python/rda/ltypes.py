@@ -2,7 +2,6 @@
 `type field` (a structure's member at an offset: field maps), `type apply`
 (what the data at an address is, or a function's prototype)."""
 
-import contextlib
 import difflib
 import re
 
@@ -12,7 +11,7 @@ import ida_nalt
 import ida_typeinf
 import ida_undo
 
-from . import ctx, err, fmt, hooks, ida, imports, names, origin, target, templates
+from . import cnames, ctx, err, fmt, hooks, ida, imports, names, origin, target
 from .edit import HISTORY, exact, point
 from .registry import command
 
@@ -102,6 +101,8 @@ def _types():
 def find(name: str) -> ida_typeinf.tinfo_t:
     """The local type `name` (`named`); else an error with close names."""
     t = ida_typeinf.tinfo_t()
+    if t.get_named_type(None, name.strip()):  # Go has some named `struct { … }`
+        return t
     bare = re.sub(r"^(struct|union|enum|class)\s+", "", name.strip())
     n = named(bare)
     if n is not None and t.get_named_type(None, n):
@@ -126,11 +127,13 @@ def _members(t: ida_typeinf.tinfo_t) -> list[_Member]:
     return [_Member(m) for m in udt] if t.get_udt_details(udt) else []
 
 
-def c_text(name: str, t: ida_typeinf.tinfo_t) -> str:
-    """`t` as C that `type create` takes back: members indented, each
-    structure member's offset in a comment (a fixed layout's `__at(…)`
-    says it already)."""
-    lines = (t._print(name, _PRINT) or "").splitlines()
+def c_text(name: str, t: ida_typeinf.tinfo_t, quoted: bool = False) -> str:
+    """`t` as C: members indented, each structure member's offset in a
+    comment (a fixed layout's `__at(…)` says it already). `quoted`: names
+    that aren't C's in backquotes, for `type create` to take it back
+    whatever they are."""
+    text = t._print(name, _PRINT | (ida_typeinf.PRTYPE_QUOTE_NAMES if quoted else 0)) or ""
+    lines = (cnames.quoted(text) if quoted else text).splitlines()
     members = _members(t) if t.is_udt() else []
     out, depth, i = [], 0, 0
     inside = [j for j, s in enumerate(lines) if s.strip() not in ("{", "}", "};") and 0 < j < len(lines)]
@@ -206,7 +209,7 @@ def type_get(args: dict) -> dict:
     return {"rows": out, "total": len(out)}
 
 
-# -- names with template arguments
+# -- names in C
 
 
 _KEYS: dict = {"revision": None, "names": {}}
@@ -215,81 +218,46 @@ _KEYS: dict = {"revision": None, "names": {}}
 def named(name: str) -> str | None:
     """The local type's name `name` stands for: itself, else one spelt the
     same but for spaces (`Ring<A, B>` for `Ring<A,B>`); None without one."""
+    name = cnames.bare(name)
     if ida_typeinf.tinfo_t().get_named_type(None, name):
         return name
     if "<" not in name:
         return None
     if _KEYS["revision"] != hooks.local_types_revision():  # every type's name read again: once per change
         every = (ida_typeinf.get_numbered_type_name(None, i) for i in range(1, ida_typeinf.get_ordinal_limit()))
-        _KEYS["names"] = {templates.key(n): n for n in every if n and "<" in n}
+        _KEYS["names"] = {cnames.key(n): n for n in every if n and "<" in n}
         _KEYS["revision"] = hooks.local_types_revision()
-    return _KEYS["names"].get(templates.key(name))
+    return _KEYS["names"].get(cnames.key(name))
 
 
-def hidden(text: str) -> tuple[str, dict[str, str]]:
-    """`text` with a placeholder word for each name with template
-    arguments, and placeholder → the name (an existing type's spelling)."""
-    out, found = templates.hide(text)
-    return out, {ph: named(n) or n for ph, n in found.items()}
+def quoted(text: str) -> str:
+    """C text as IDA's parser takes it: names that aren't C's in backquotes,
+    one with template arguments spelt as the type of that name."""
+    return cnames.quoted(text, lambda n: named(n) or n)
 
 
-@contextlib.contextmanager
-def placeholders(found: dict[str, str]):
-    """The existing types of these names renamed to their placeholders
-    meanwhile, so IDA's parser finds them; then every placeholder type,
-    made meanwhile too, renamed back. IDA's references follow a rename:
-    what was parsed names the real types."""
-    for ph, n in found.items():
-        t = ida_typeinf.tinfo_t()
-        if t.get_named_type(None, n):
-            t.rename_type(ph)
-    try:
-        yield
-    finally:
-        for ph, n in found.items():
-            t = ida_typeinf.tinfo_t()
-            if t.get_named_type(None, ph):
-                t.rename_type(n)
+def _parse(t: ida_typeinf.tinfo_t, decl: str, flags: int = 0) -> str | None:
+    """One declaration (`quoted`) into `t`: its name (it may be empty), or
+    None."""
+    quotes = ida_typeinf.PT_QUOTED_NAMES if "`" in decl else 0
+    return ida_typeinf.parse_decl(t, None, decl, ida_typeinf.PT_SIL | quotes | flags)
+
+
+def _make(text: str) -> bool:
+    """The types that declarations (`quoted`) make; False: IDA can't parse
+    all of them."""
+    quotes = ida_typeinf.HTI_QUOTED_NAMES if "`" in text else 0
+    return ida_typeinf.parse_decls(None, text, None, ida_typeinf.HTI_DCL | quotes) == 0
 
 
 # -- create
-
-
-def _declarations(text: str) -> list[str]:
-    """Top-level declarations: split at `;` outside braces and parentheses."""
-    out, depth, cur = [], 0, []
-    for c in text:
-        cur.append(c)
-        if c in "{(":
-            depth += 1
-        elif c in "})":
-            depth -= 1
-        elif c == ";" and depth == 0:
-            if "".join(cur).strip(" \n\t;"):
-                out.append("".join(cur).strip())
-            cur = []
-    if "".join(cur).strip():
-        out.append("".join(cur).strip() + ";")
-    return out
-
-
-_DECLARED = re.compile(
-    r"^\s*(?:typedef\b.*?\b(\w+(?:::\w+)*)\s*(?:\[[^]]*\])*\s*;\s*$"
-    r"|(?:struct|union|enum|class)\s+(?:__\w+(?:\([^)]*\))?\s+)*(\w+(?:::\w+)*))",
-    re.S,
-)
-
-
-def _name_of(decl: str) -> str | None:
-    m = _DECLARED.match(decl)
-    return (m.group(1) or m.group(2)) if m else None
 
 
 def _parses(text: str) -> bool:
     """`text` parses, tried under an undo point and reverted."""
     ida_undo.create_undo_point("rda", "probe")
     try:
-        return ida_typeinf.parse_decls(None, text, None, ida_typeinf.HTI_DCL) == 0
+        return _make(text)
     finally:
         ida_undo.perform_undo()
 
@@ -301,33 +269,29 @@ _KEYWORDS = frozenset(
 )
 
 
-def why(decl: str, member: bool = False) -> str:
-    """What IDA rejects in a declaration: the member that doesn't parse, and
-    the unknown types in it."""
-    body = re.search(r"\{(.*)\}", decl, re.S)
+def why(decl: str) -> str:
+    """What IDA rejects in a declaration (`quoted`): the member that doesn't
+    parse, and the unknown types in it."""
+
+    def said(c: str) -> str:
+        c = cnames.unquoted(c)
+        return f"`{c if len(c) < 120 else c[:117] + '…'}`"
+
+    parts = cnames.body(decl)
     culprit = decl
-    if body is not None:
-        for m in _declarations(body.group(1)):
-            probe = ida_typeinf.tinfo_t()
-            if ida_typeinf.parse_decl(probe, None, f"struct __rda_probe {{ {m} }};", ida_typeinf.PT_SIL) is None:
-                culprit, member = m, True
-                break
+    if parts is not None:
+        members = cnames.declarations(parts[1])
+        tried = ((m, _parse(ida_typeinf.tinfo_t(), f"struct __rda_probe {{ {m} }};")) for m in members)
+        culprit = next((m for m, name in tried if name is None), None)
+        if culprit is None:  # every member parses: the words around them are names, not types
+            return said(decl)
     unknown = []
-    if body is not None and not member:
-        # Every member parses: the words around them are names, not types.
-        shown = culprit if len(culprit) < 120 else culprit[:117] + "…"
-        return f"`{shown}`"
-    bare = re.sub(r"/\*.*?\*/|__\w+\([^)]*\)", " ", culprit, flags=re.S)  # comments, `__at(0x10)`
-    for word in re.findall(r"\b[A-Za-z_]\w*", bare):
-        if word in _KEYWORDS or ida_typeinf.tinfo_t().get_named_type(None, word) or word in unknown:
+    for word in cnames.types_in(re.sub(r"__\w+\([^)]*\)", " ", culprit)):  # `__at(0x10)`
+        if word in _KEYWORDS or ida_typeinf.tinfo_t().get_named_type(None, word):
             continue
-        probe = ida_typeinf.tinfo_t()
-        if ida_typeinf.parse_decl(probe, None, f"{word} __rda_probe;", ida_typeinf.PT_SIL) is None:
+        if _parse(ida_typeinf.tinfo_t(), f"{cnames.quote(word)} __rda_probe;") is None:
             unknown.append(word)
-    if member and unknown:
-        unknown = unknown[:-1]  # the last word is the member's own name
-    shown = culprit if len(culprit) < 120 else culprit[:117] + "…"
-    return f"`{shown}`" + (f": unknown type {', '.join(unknown)}" if unknown else "")
+    return said(culprit) + (f": unknown type {', '.join(unknown)}" if unknown else "")
 
 
 _FIXED = re.compile(r"\b__fixed\s*\(\s*([^)]*?)\s*\)\s*")
@@ -340,13 +304,13 @@ def _unfixed(decls: list[str]) -> dict[str, int]:
     sizes."""
     out = {}
     for k, d in enumerate(decls):
-        head, brace, body = d.partition("{")
-        m = _FIXED.search(head)
-        if m is None or not brace or not re.match(r"\s*struct\b", head):
+        parts = cnames.body(d)
+        m = _FIXED.search(parts[0]) if parts is not None else None
+        if m is None or not re.match(r"\s*struct\b", d):
             continue
-        members = _declarations(body.rpartition("}")[0])
+        members = cnames.declarations(parts[1])
         at = sum(1 for x in members if "__at" in x)
-        name = _name_of(d) or "?"
+        name = cnames.declared(d) or "?"
         if at and at < len(members):
             raise err.bad_args(
                 f"struct {name} is __fixed: give every member an __at(OFFSET), or none (they are laid out in order)"
@@ -357,8 +321,20 @@ def _unfixed(decls: list[str]) -> dict[str, int]:
             out[name] = int(m.group(1), 0)
         except ValueError:
             raise err.bad_args(f"__fixed({m.group(1)}) in struct {name}: a size, 0xC8 or 200") from None
-        decls[k] = head[: m.start()] + " " + head[m.end() :] + brace + body
+        decls[k] = d[: m.start()] + " " + d[m.end() :]
     return out
+
+
+_VFT = re.compile(r"\s*struct\s*/\*VFT\*/")  # as IDA prints a virtual table's, and doesn't read it
+
+
+def _mark_vftable(name: str) -> None:
+    """The structure `name` is a class's virtual table."""
+    t, udt = ida_typeinf.tinfo_t(), ida_typeinf.udt_type_data_t()
+    if t.get_named_type(None, name) and t.get_udt_details(udt) and not udt.is_vftable():
+        udt.set_vftable(True)
+        t.create_udt(udt)
+        t.set_named_type(None, name, ida_typeinf.NTF_REPLACE)
 
 
 def _fix_sizes(sizes: dict[str, int]) -> None:
@@ -379,40 +355,41 @@ def type_create(args: dict) -> dict:
     """Types from C declarations; a type of the same name is replaced. IDA's
     extensions work: `struct __fixed(0x1e58) X { __at(0x550) Y *p; };` (or
     with no `__at`: the members in order, the structure that big), and
-    names with template arguments (`struct Ring<Entry> {…}`), which IDA's
-    parser reads as placeholders. Nothing changes when any declaration
-    fails."""
-    if not _declarations(args["c"]):
+    names of any language's (`struct Ring<Entry> {…}`, `ns::Name`), in
+    backquotes if need be. Nothing changes when any declaration fails."""
+    decls = cnames.declarations(cnames.spread(quoted(args["c"])))
+    if not decls:
         raise err.bad_args("no declaration in the text")
-    text, found = hidden(args["c"])
-    decls = _declarations(text)
     sizes = _unfixed(decls)
-    text = "\n".join(decls)  # each ends in `;`, the last one too
-    made = [(n, named(n) is not None) for d in decls if (n := templates.show(_name_of(d) or "", found))]
-    point("type create " + ", ".join(n for n, _ in made))
-    with placeholders(found):
-        bad = None
-        if ida_typeinf.parse_decls(None, text, None, ida_typeinf.HTI_DCL) > 0:
+    wanted = [n for d in decls if (n := cnames.declared(d))]
+    had = {n for n in wanted if named(n) is not None}
+    point("type create " + ", ".join(wanted))
+    bad = None
+    with hooks.types_made() as made:
+        if not _make("\n".join(decls)):  # each ends in `;`, the last one too
             bad = next((d for k, d in enumerate(decls) if not _parses("\n".join(decls[: k + 1]))), decls[-1])
-            bad = templates.show(why(bad), found)
+            bad = why(bad)
     if bad is not None:
         ida_undo.perform_undo()
         HISTORY.pop()
         raise err.bad_args(f"IDA cannot parse {bad}", "nothing changed")
     try:
-        _fix_sizes({templates.show(n, found): s for n, s in sizes.items()})
+        _fix_sizes(sizes)
+        for d in decls:
+            if _VFT.match(d) and (name := cnames.declared(d)):
+                _mark_vftable(name)
     except err.Err:
         ida_undo.perform_undo()
         HISTORY.pop()
         raise
     _forget()
     rows = []
-    for name, _ in made:
-        origin.claim("types", name)
-    for name, existed in made:
+    for name in dict.fromkeys([*wanted, *made]):  # those within a structure or a namespace too
         t = ida_typeinf.tinfo_t()
-        if t.get_named_type(None, name):
-            rows.append(fmt.row({**_row(name, t), "replaced": existed}))
+        if not t.get_named_type(None, name) or name not in wanted and t.is_forward_decl():
+            continue
+        origin.claim("types", name)
+        rows.append(fmt.row({**_row(name, t), "replaced": name in had if name in wanted else not made[name]}))
     return {"rows": rows, "total": len(rows)}
 
 
@@ -448,16 +425,15 @@ def parse_type(decl: str) -> ida_typeinf.tinfo_t:
     d = decl.strip().rstrip(";")
     if t.get_named_type(None, d):
         return t
-    if ida_typeinf.parse_decl(t, None, d + ";", ida_typeinf.PT_SIL | ida_typeinf.PT_TYP) is not None:
+    if _parse(t, d + ";", ida_typeinf.PT_TYP) is not None:
         return t
     simple = _decorated(d)  # `Ring<Entry> *`, `Ring<Entry>[4]`: no renames (the C++ pass's parameters)
     if simple is not None:
         return simple
-    text, found = hidden(d)
-    with placeholders(found):
-        if found and ida_typeinf.parse_decl(t, None, text + ";", ida_typeinf.PT_SIL | ida_typeinf.PT_TYP) is not None:
-            return t
-        raise err.bad_args(f"IDA cannot parse the type {templates.show(why(text), found)}")
+    c = quoted(d)
+    if c != d and _parse(t, c + ";", ida_typeinf.PT_TYP) is not None:
+        return t
+    raise err.bad_args(f"IDA cannot parse the type {why(c)}")
 
 
 _DECOR = re.compile(r"^(?P<name>.*?[^\s*&\[\]])\s*(?P<deco>(?:\*|\[\s*(?:0x[0-9a-fA-F]+|\d+)\s*\]|\s)*)$")
@@ -577,7 +553,7 @@ def _unsized_elements(t: ida_typeinf.tinfo_t) -> None:
 def _named_proto(decl: str) -> str:
     """`int (char *)` with a name, `int f(char *)`: not the function's, which
     may be a word of IDA's C (`__pure`)."""
-    i = decl.find("(")
+    i = cnames.find(decl, "(")
     return f"{decl[:i].rstrip()} f{decl[i:]}"
 
 
@@ -585,14 +561,10 @@ def _prototype(tif: ida_typeinf.tinfo_t, decl: str, t_: str) -> None:
     """`decl` parsed into `tif` as a function's prototype, its name optional.
     Named first: IDA 9.5 drops the parameters' names from a prototype
     without one (`int (int x)` reads as `int (int)`)."""
-    text, found = hidden(decl)
-    with placeholders(found):
-        if any(
-            ida_typeinf.parse_decl(tif, None, d + ";", ida_typeinf.PT_SIL) is not None and tif.is_func()
-            for d in (_named_proto(text), text)
-        ):
-            return
-        wrong = templates.show(why(_named_proto(text) + ";"), found)
+    c = quoted(decl)
+    if any(_parse(tif, d + ";") is not None and tif.is_func() for d in (_named_proto(c), c)):
+        return
+    wrong = why(c + ";")
     raise err.bad_args(
         f"{t_} is a function: its type is a prototype (`int f(char *s)`); IDA cannot parse {decl!r}",
         f"what is wrong: {wrong}",

@@ -26,12 +26,12 @@ import ida_name
 import ida_segment
 import ida_typeinf
 
-from . import ctx, err, fmt, hooks, ida, imports, names, origin, tags, templates
+from . import cnames, ctx, err, fmt, hooks, ida, imports, names, origin, tags
 from .before import in_c
 from .decomp import decompile, gui
 from .edit import item_comments, user_comments
 from .lvars import locator
-from .origin import crc, one_line, type_text
+from .origin import c_of, crc, one_line, type_text
 from .patch import runs
 from .registry import command
 
@@ -507,25 +507,55 @@ def _line(*words: str, **options: str) -> str:
     return " ".join(quote(w) for w in line)
 
 
-def _order_types(changed: dict) -> list[str]:
-    """Type names so that a type comes after the ones it uses (a cycle, as
-    through pointers, keeps the database's order)."""
-    uses = {n: {w for w in templates.words(c) if w in changed and w != n} for n, c in changed.items()}
-    out, done = [], set()
+def _held(t: ida_typeinf.tinfo_t, top: bool = True) -> set[str]:
+    """The structures and unions that a type holds itself, not through a
+    pointer: they come before it."""
+    if t.is_array():
+        return _held(t.get_array_element(), False)
+    if not t.is_udt():
+        return set()
+    if not top and (name := t.get_final_type_name() or t.get_type_name()):
+        return {name}
+    udt = ida_typeinf.udt_type_data_t()
+    t.get_udt_details(udt)
+    return set().union(*(_held(ida_typeinf.tinfo_t(m.type), False) for m in udt))
 
-    def visit(n, path):
-        if n in done or n in path:
+
+def _in_order(types: dict[str, str]):
+    """(name, C) of each type, after those its own C names. A structure
+    that it only points to may come later: declared ahead (`struct b;`),
+    unless its line has been."""
+    from .ltypes import _kind, find
+
+    kinds = {n: _kind(find(n)) for n in types}
+    uses = {n: [w for w in cnames.words(c) if w in types and w != n] for n, c in types.items()}
+    order: dict[str, None] = {}
+    path: set[str] = set()
+
+    def visit(n: str) -> None:
+        if n in order or n in path:
             return
         path.add(n)
-        for d in sorted(uses[n]):
-            visit(d, path)
+        held = _held(find(n)) if kinds[n] in ("struct", "union", "typedef") else set()
+        for w in uses[n]:
+            if w in held or kinds[w] not in ("struct", "union"):
+                visit(w)
+        for w in held:
+            if w in types:  # by another name of it
+                visit(w)
         path.discard(n)
-        done.add(n)
-        out.append(n)
+        order[n] = None
 
-    for n in changed:
-        visit(n, set())
-    return out
+    for n in types:
+        visit(n)
+    told = set()
+    for n in order:
+        for w in uses[n]:
+            if w not in told and kinds[w] in ("struct", "union"):
+                told.add(w)
+                yield w, f"{kinds[w]} {cnames.quote(w)};"
+        told.add(n)
+        yield n, types[n]
 
 
 def _c_settings() -> int:
@@ -606,7 +636,7 @@ def _lvar_lines(moved=None) -> tuple[list[str | None], int]:
                     continue
                 var = f"{var.rsplit('@', 1)[0]}@{fmt.addr(at)}"
             if not info.type.empty():
-                out.append(_line("lvar", "retype", fn, var, str(info.type)))
+                out.append(_line("lvar", "retype", fn, var, c_of(info.type)))
             if info.name:
                 out.append(_line("lvar", "rename", fn, var, info.name))
             if info.cmt:
@@ -614,18 +644,19 @@ def _lvar_lines(moved=None) -> tuple[list[str | None], int]:
     return out, lost
 
 
-_COMMENT = re.compile(r"///(<?) ?(.*)$")
+_COMMENT = re.compile(r"^((?:[^`/]|`(?:[^`\\]|\\.)*`|/(?!//))*)///(<?) ?(.*)$")
 
 
 def _declared(name: str) -> str:
-    """The local type `name` as C on one line that IDA reads back whole: a
-    comment of it or of a member, which IDA prints to its line's end
-    (`///< …`), is closed (`/**< … */`), one of several lines made one."""
+    """The local type `name` as C on one line that IDA reads back whole:
+    names that aren't C's in backquotes; a comment of it or of a member,
+    which IDA prints to its line's end (`///< …`), closed (`/**< … */`),
+    one of several lines made one."""
     from .ltypes import c_text, find
 
     lines = (
-        _COMMENT.sub(lambda m: f"/**{m[1]} {m[2].replace('*/', '* /')} */", s.strip())
-        for s in c_text(name, find(name)).splitlines()
+        _COMMENT.sub(lambda m: f"{m[1]}/**{m[2]} {m[3].replace('*/', '* /')} */", s.strip())
+        for s in c_text(name, find(name), quoted=True).splitlines()
     )
     return re.sub(r" \*/ /\*\*<? ", " ", " ".join(lines))
 
@@ -750,7 +781,7 @@ def lines(
                 continue
             if t.is_funcptr() and ida.is_extern(ida.seg(ea)):  # as a prototype: IDA reads a pointer's without names
                 t = t.get_pointed_object()
-            add("prototypes" if kind == "protos" else "data types", line("type", "apply", at(ea), type_text(t)))
+            add("prototypes" if kind == "protos" else "data types", line("type", "apply", at(ea), c_of(t)))
     for _, ea in by_address(gone["names"]):  # first: another address may have the name now
         if not names.has_symbol(ea) and not _was_text(ea):
             add("names", line("sym", "rm", at(ea)))
@@ -782,19 +813,23 @@ def lines(
     for ea, ts in tags.all_tags():
         add("tags", line("tag", "add", at(ea), *ts))
 
-    types, idas = {}, {}
+    types, idas = [], {}
     for name, t in _local_types():
         if bases["types"].get(name) != cur["types"][name]:
             c = one_line(name, t)
             theirs = name in changed["types"] and (origin.claimed("types", name) or not _idas(name, c, bases["types"]))
-            (types if theirs else idas)[name] = c
+            if theirs:
+                types.append(name)
+            else:
+                idas[name] = c
+    made = {n: _declared(n) for n in types}
     typed = [x for x in sections["rest"] if x.startswith(("type apply ", "lvar retype "))]
-    needed = _named_in(idas, [*types.values(), *typed])
-    for n in _order_types({**types, **needed}):
-        if n in types:
-            add("types", _line("type", "create", _declared(n)), "types")
-        elif not from_library(n, needed[n]):  # a fresh database has its libraries'
-            sections["types"].append(_line("type", "create", _declared(n)))  # IDA's: a line here names it
+    needed = _named_in(idas, [*made.values(), *typed])
+    for n, c in _in_order({**made, **needed}):
+        if n in made and c == made[n]:
+            add("types", _line("type", "create", c), "types")
+        else:  # IDA's, which a line here names, or one ahead of its members
+            sections["types"].append(_line("type", "create", c))
     for n in sorted(gone["types"]):
         add("types", _line("type", "rm", n), "types")
     if sections["imports"]:
@@ -821,14 +856,18 @@ _KINDS = (  # what an export counts, in the order its lines come
 
 
 def _named_in(types: dict[str, str], texts: list[str]) -> dict[str, str]:
-    """Those of `types` that `texts` name, or one of those does."""
+    """Those of `types` that `texts` name, or one of those does, as
+    `_declared`; not one of a library's, which a fresh database has."""
     out: dict[str, str] = {}
+    seen: set[str] = set()
     todo = list(texts)
-    while todo and len(out) < len(types):
-        for w in templates.words(todo.pop()):
-            if w in types and w not in out:
-                out[w] = types[w]
-                todo.append(types[w])
+    while todo:
+        for w in cnames.words(todo.pop()):
+            if w in types and w not in seen:
+                seen.add(w)
+                if not from_library(w, types[w]):
+                    out[w] = _declared(w)
+                    todo.append(out[w])
     return out
 
 

@@ -210,9 +210,15 @@ later stages drop loads nothing uses. In it:
 - **`parse_decl`** drops the parameters' names from a prototype without
   a name: parse it named. In a function pointer it drops them named or
   not, so `export` writes an import's type as a prototype.
-- **A name with `<`** doesn't parse however written; `ns::Name` does.
-  Go's (`example.com/x.(*T).m`) don't either: build the prototype with
-  `func_type_data_t` and `get_named_type` (`CM_CC_GOLANG`).
+- **A name that isn't C's** parses in backquotes, whatever is in it, with
+  `PT_QUOTED_NAMES` or `HTI_QUOTED_NAMES`. `PRTYPE_QUOTE_NAMES` prints
+  them so, all but a plain `ns::Name`: `parse_decl` takes that bare,
+  `parse_decls` doesn't.
+- **A comment behind a member** (`int b; /**< its */`) goes to every
+  member before it on the line that has none: one member a line.
+- **`struct x;`** keeps an `x` that has members; `union x;` replaces it.
+- **A virtual table's mark** (`struct /*VFT*/ x`) is printed and not read
+  back: `udt_type_data_t.set_vftable`.
 - **A `__fixed(N)` structure** needs `__at` on every member, and IDA
   gives no reason.
 - **A prototype types what its calls pass** (`AF_REGARG`): IDA looks for

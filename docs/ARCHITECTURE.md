@@ -717,8 +717,11 @@ Made on purpose; change them only with a reason.
   them.
 - **Names come from the database asked, or a file named**, never from
   whichever databases happen to be open.
-- **Names with template arguments go through placeholders**
-  (`ltypes.hidden`): IDA's parser reads no `<…>`.
+- **IDA's parser gets every name that isn't C's in backquotes**
+  (`cnames.quoted`), and an export has them so: `geo::Circle`,
+  `Ring<Entry>`, `main.Hello`, any text.
+- **An export makes a type after those it holds**, and declares ahead
+  one it only points to: two structures may point to each other.
 
 ### What rda keeps and builds
 
@@ -837,6 +840,6 @@ python/rda/        the package in IDA
   variadic variadic_arm64   its functions with a variable number of arguments
   kc dsc binexport pyexec   kernelcaches, dyld shared caches, BinExport, rda py
   dispatch systables   the dispatch pass: IOKit's external methods; a kernel's system calls, traps, MIG routines
-  affine regflow demangled ehframe pdata elf btf fold templates   no IDA imports (tests/py): computed addresses, the pass over a function's blocks that follows them, names, unwind tables (ELF, Windows), object files, BTF, fold rules, template names
+  affine regflow demangled ehframe pdata elf btf fold cnames   no IDA imports (tests/py): computed addresses, the pass over a function's blocks that follows them, names, unwind tables (ELF, Windows), object files, BTF, fold rules, names in C text
 plugin/rda_plugin.py   the GUI plugin
 ```
