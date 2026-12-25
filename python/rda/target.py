@@ -202,8 +202,13 @@ def _overload(t: str) -> list[int]:
         s = s.replace(" ", "").replace("(void)", "()")
         return s.removesuffix("const")
 
+    def called(raw: str) -> tuple[str, str]:  # as IDA shows it in an instruction too: `ulong` for `unsigned long`
+        return key(names.with_params(raw) or ""), key(
+            ida_name.demangle_name(raw, ida_ida.inf_get_short_demnames()) or ""
+        )
+
     want = key(t)
-    return [ea for ea in names.by_name(strip_params(t)) if key(names.with_params(names.raw(ea)) or "") == want]
+    return [ea for ea in names.by_name(strip_params(t)) if want in called(names.raw(ea) or "")]
 
 
 def _address(v: int, t: str, widen: bool = False) -> int:

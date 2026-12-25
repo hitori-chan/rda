@@ -2252,6 +2252,9 @@ fn patch_asm() {
             "its pointer is __cxa_finalize_ptr",
         ],
     );
+    // C++ names as `dis` has them
+    let new = "call operator new(ulong)";
+    assert_eq!(asm("shapes", "0x2426", new), format!("e8e5fcffff {new}"));
     // 16-bit code, a DOS program: LLVM writes 32-bit instructions
     let mut dos = vec![0; 32];
     dos[..10].copy_from_slice(b"MZ\x2d\0\x01\0\0\0\x02\0");
