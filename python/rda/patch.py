@@ -542,6 +542,7 @@ _X86_MNEMONIC = {
     (32, "iret"): "iretd",
     (64, "iret"): "iretd",
 }
+_X86_PREFIX = {"bnd": ".byte 0xf2;", "hnt": ".byte 0x2e;", "ht": ".byte 0x3e;"}  # no words of LLVM's
 _X86_DATA = {"db": ".byte", "dw": ".short", "dd": ".long", "dq": ".quad"}
 HERE = ".Lrda"  # the label of the first instruction
 
@@ -639,9 +640,9 @@ def _x86(ea: int, lines: list[str]) -> list[str]:
     out = [f".code{bits}", f"{HERE}:"]
     for i, line in enumerate(lines):
         words, rest = [], _X86_NUMBER.sub(r"0x\1", line)
-        while not words or words[-1].lower() in code.PREFIXES:
+        while not words or words[-1].lower() in code.PREFIXES or words[-1].endswith(";"):
             w, _, rest = rest.partition(" ")
-            words.append(w)
+            words.append(_X86_PREFIX.get(w.lower(), w))
             rest = rest.strip()
             if not rest:
                 break
@@ -676,8 +677,8 @@ def _code(ea: int, size: int) -> str:
 
     out = []
     for h in ida.heads(ea, ea + size):
-        mnemonic, ops = code.instruction(h)
-        out.append(f"{mnemonic} {', '.join(ops)}".strip())
+        prefix, mnemonic, ops = code.instruction(h)
+        out.append(f"{prefix} {mnemonic} {', '.join(ops)}".strip())
     return "; ".join(out)
 
 

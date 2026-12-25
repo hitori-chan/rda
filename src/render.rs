@@ -851,7 +851,8 @@ fn render_asm(rows: &[Json]) -> String {
         } else {
             "  "
         };
-        let body = format!("{mnemonic:<7} {ops}");
+        let mnemonic = format!("{} {mnemonic}", field("prefix"));
+        let body = format!("{:<7} {ops}", mnemonic.trim_start());
         let _ = writeln!(
             out,
             "{mark}{}  {:<bw$}  {}{tail}",
@@ -1268,6 +1269,11 @@ mod tests {
         let out = render(&rows, Format::Asm).unwrap();
         assert!(out.contains("MOV     dword ptr [RBP + -0x4], EDI"), "{out}");
         assert!(out.contains("; g_counter"), "{out}");
+        let rows = vec![
+            json!({"address": "00401010", "bytes": "f3a4", "prefix": "rep", "mnemonic": "movsb", "operands": []}),
+        ];
+        let out = render(&rows, Format::Asm).unwrap();
+        assert_eq!(out, "00401010  f3a4  rep movsb\n");
     }
 
     #[test]

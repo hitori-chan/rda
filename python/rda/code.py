@@ -13,12 +13,17 @@ from . import codeindex, ctx, err, fmt, ida, names, target
 from .registry import command
 
 MAX_OPS = 8
-PREFIXES = {"rep", "repe", "repne", "repz", "repnz", "lock", "bnd", "notrack", "xacquire", "xrelease"}  # x86's
+PREFIXES = {"rep", "repe", "repne", "repz", "repnz", "lock", "bnd", "notrack", "xacquire", "xrelease", "ht", "hnt"}
+"""x86's, as IDA has them before the mnemonic."""
 
 
-def instruction(ea: int) -> tuple[str, list[str]]:
-    """An instruction's mnemonic and operands as `dis` prints them."""
-    mnemonic, ops = idc.print_insn_mnem(ea), []
+def instruction(ea: int) -> tuple[str, str, list[str]]:
+    """An instruction's prefixes (`lock`), mnemonic and operands as `dis`
+    prints them."""
+    words, ops = idc.print_insn_mnem(ea).split(" "), []
+    while len(words) > 1 and words[0].lower() in PREFIXES:  # a branch hint is in it: `ht jz`
+        words.pop(0)
+    mnemonic = " ".join(words)
     for i in range(MAX_OPS):
         o = idc.print_operand(ea, i)
         if not o:
@@ -28,16 +33,17 @@ def instruction(ea: int) -> tuple[str, list[str]]:
         if o.startswith("="):
             o = codeindex.variable(ea, i) or o  # `LDR X8, =0` loading a variable: its name
         ops.append(_hex(fmt.text(names.unmangled(o))))
-    line, before = codeindex.text(ea), ""
+    line, prefixes = codeindex.text(ea), []
     head, _, rest = line.partition(" ")
     while head.lower() in PREFIXES and head.lower() != mnemonic.lower():
-        line, before = rest, f"{before}{head} "
+        prefixes.append(head)
+        line = rest
         head, _, rest = line.partition(" ")
     if head.lower() == mnemonic.lower() and codeindex.normal(line) != codeindex.normal(" ".join([head, *ops])):
         # IDA's line names what its operands don't (a system register),
         # and leaves out what they add (`RET X30`): `find insn` reads it
         ops = [fmt.text(o) for o in _split(rest)]
-    return before + mnemonic, ops
+    return " ".join(prefixes), mnemonic, ops
 
 
 def insn_row(ea: int) -> dict:
@@ -52,7 +58,10 @@ def insn_row(ea: int) -> dict:
         r["label"] = names.qualified(ea)
     r["bytes"] = raw.hex() + ("…" if size > 16 else "")
     if ida_bytes.is_code(flags):
-        r["mnemonic"], ops = instruction(ea)
+        prefix, mnemonic, ops = instruction(ea)
+        if prefix:
+            r["prefix"] = prefix
+        r["mnemonic"] = mnemonic
         r["operands"] = ops
         refs = _refs(ea, ops)
         v = _virtual(ea)

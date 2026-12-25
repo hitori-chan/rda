@@ -2187,6 +2187,7 @@ fn patch_asm() {
         ("call compute; mov eax, [r9]", "e8c4ffffff418b01"),
         ("jmp short main", "ebfe"),
         ("lock cmpxchg [rdi], edx; rep movsb", "f00fb117f3a4"),
+        ("hnt jz short main; ht jz short main", "2e74fd3e74fa"),
     ] {
         assert_eq!(asm("hello", "main", code), format!("{bytes} {code}"));
     }
@@ -2225,7 +2226,12 @@ fn patch_asm() {
         for r in e.rows(&format!("-d {alias} dis {of} -o jsonl")) {
             let ops: Vec<_> = r["operands"].as_array().unwrap().iter().collect();
             let ops: Vec<_> = ops.iter().map(|o| o.as_str().unwrap()).collect();
-            let code = format!("{} {}", r["mnemonic"].as_str().unwrap(), ops.join(", "));
+            let prefix = r["prefix"].as_str().unwrap_or("");
+            let code = format!(
+                "{prefix} {} {}",
+                r["mnemonic"].as_str().unwrap(),
+                ops.join(", ")
+            );
             let now = asm(alias, r["address"].as_str().unwrap(), &code);
             assert_eq!(now.split(' ').next(), r["bytes"].as_str(), "{code}");
         }

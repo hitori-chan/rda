@@ -268,9 +268,10 @@ rda dis ADDR [-n N | --end ADDR | -C N]
 | `-C N`, `--context N` | N instructions on each side, `>` marking ADDR; for a function, N before and after it |
 
 - With `-o json` an instruction is a row: `address`, `label` (the name
-  there), `bytes`, `mnemonic`, `operands`, `comment`, `refs` (what the
-  operands don't show: a string's text, a virtual call's method), `at`
-  (the one `-C` is around) and `undefined` (bytes IDA left undefined).
+  there), `bytes`, `prefix` (x86's `lock`, `rep`), `mnemonic`,
+  `operands`, `comment`, `refs` (what the operands don't show: a
+  string's text, a virtual call's method), `at` (the one `-C` is around)
+  and `undefined` (bytes IDA left undefined).
 - A variable's load prints its name (`LDR X8, qword_FFFFFC00000C3750`)
   where IDA prints the file's value (`LDR X8, =0`).
 - Undefined bytes get a line of their own, `; 0x40c bytes undefined`.

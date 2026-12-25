@@ -91,7 +91,7 @@ def addr_row(t: str) -> dict:
         from .code import insn_row
 
         ir = insn_row(head)
-        r["code"] = (ir["mnemonic"] + " " + ", ".join(ir.get("operands", []))).strip()
+        r["code"] = " ".join((ir.get("prefix", ""), ir["mnemonic"], ", ".join(ir.get("operands", [])))).strip()
         if head != ea:
             r["code_address"] = fmt.addr(head)
     else:
