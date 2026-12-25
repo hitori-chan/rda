@@ -515,13 +515,13 @@ def type_field(args: dict) -> dict:
     off = _offset(args["offset"])
     members = [m for m in _members(t) if not m.gap]
     if args.get("rm"):
-        idx = t.find_udm(off * 8)
-        if idx < 0 or not any(m.offset == off * 8 for m in members):
+        at = next((m.offset for m in members if m.offset // 8 == off), None)  # a byte's bit fields: the first
+        if at is None:
             raise err.not_found(
                 f"no member of {sname} at {fmt.hx(off)}", f"`rda type get {fmt.word(sname)}` lists them"
             )
         point(f"type field {sname} {fmt.hx(off)} rm")
-        if t.del_udm(idx) != ida_typeinf.TERR_OK:
+        if t.del_udm(t.find_udm(at)) != ida_typeinf.TERR_OK:
             raise err.Err("rejected", f"IDA would not remove {sname}'s member at {fmt.hx(off)}")
         origin.claim("types", sname)
         _forget()

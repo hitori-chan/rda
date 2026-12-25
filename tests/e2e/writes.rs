@@ -73,6 +73,11 @@ fn writes_and_undo() {
         &e.ok("type field noted 0 count 'unsigned int'"),
         &["unsigned int count; ///< how many"],
     );
+    // a byte's bit fields go one at a time, the first first
+    e.ok("type field noted 4 --rm");
+    assert_eq!(member_names(&e, "noted"), ["count", "", "hi"]);
+    e.ok("type field noted 4 --rm");
+    assert_eq!(member_names(&e, "noted"), ["count"]);
     e.fails(
         "type create 'struct bad { int a; foo_t b; };'",
         2,

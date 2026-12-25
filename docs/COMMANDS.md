@@ -726,7 +726,7 @@ fffffe000711237b  (29)  gpu-fw-early-wake-timeout-ms  refs=AGXArmFirmware::setup
 | `type create [C \| -F FILE \| -]` | make types from C, a header (`-F`, `--file`) or stdin; one of the same name is replaced |
 | `type rm TYPE...` | delete types |
 | `type field STRUCT OFFSET NAME TYPE` | set the member at OFFSET, replacing what it overlaps (the structure grows past its end); the comment of one there stays |
-| `type field STRUCT OFFSET --rm` | remove the member there |
+| `type field STRUCT OFFSET --rm` | remove the member there (of a byte's bit fields, the first) |
 | `type apply ADDR TYPE` | set a function's prototype, or the type of data |
 
 | Field | Meaning |
