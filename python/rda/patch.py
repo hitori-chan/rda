@@ -14,6 +14,7 @@ import ida_auto
 import ida_bytes
 import ida_frame
 import ida_funcs
+import ida_hexrays
 import ida_ida
 import ida_idp
 import ida_lines
@@ -152,6 +153,8 @@ def _decode(at: int, end: int, was: set[int], noted: list, back: bool) -> int:
             old = stop
         if found := [c for b in range(h, old) for c in comments_at(b)]:
             noted += peoples(found)
+        if n:
+            _split(insn)
         if ida.func_start(h) == h and n not in (0, ida_bytes.get_item_end(h) - h):
             _new_start(h, old)
         else:
@@ -159,6 +162,34 @@ def _decode(at: int, end: int, was: set[int], noted: list, back: bool) -> int:
         h += ida_ua.create_insn(h) or 1
     ida_auto.plan_range(at, h)
     return h
+
+
+def _split(insn: ida_ua.insn_t) -> None:
+    """The instruction that `insn` jumps into the middle of (`ADRL` is two)
+    is read again as two. IDA would do so too, and drop the function that
+    starts with it, with all people said of it."""
+    for op in insn.ops:
+        if op.type not in (ida_ua.o_near, ida_ua.o_far) or not ida_bytes.is_tail(ida_bytes.get_flags(op.addr)):
+            continue
+        head = ida_bytes.get_item_head(op.addr)
+        if not ida_bytes.is_code(ida_bytes.get_flags(head)):
+            continue
+        after = ida_bytes.get_item_end(head)
+        frm = insn.ea if ida_bytes.is_code(ida_bytes.get_flags(insn.ea)) else after
+        if ida.func_start(head) == head:
+            _new_start(head, after, (frm, op.addr))
+        else:
+            ida_bytes.del_items(head, KEEP, after - head)
+            _two(head, (frm, op.addr))
+
+
+def _two(ea: int, jump: tuple[int, int]) -> None:
+    """The bytes at `ea`, undefined, as the instruction there and the one
+    that `jump` goes to: (from code, to)."""
+    ida_xref.add_cref(*jump, ida_xref.fl_JN | ida_xref.XREF_USER)  # without it IDA makes them one again
+    ida_ua.create_insn(jump[1])
+    ida_ua.create_insn(ea)
+    ida_xref.del_cref(*jump, False)  # the new code gets its own
 
 
 def _runs_to(ea: int) -> bool:
@@ -243,12 +274,28 @@ def _right_frame(f: int, old: dict[int, tuple[int, str]], far: bool) -> None:
         ida_frame.del_frame_ea(f)
 
 
-def _new_start(start: int, after: int) -> None:
+def _in_c(f: int) -> list[tuple]:
+    """What people said in the C of the function at `f`, each with what
+    saves it: Hex-Rays has it by the function's start, and drops it as that
+    moves."""
+    if not ida_hexrays.init_hexrays_plugin():
+        return []
+    out = []
+    lvars = ida_hexrays.lvar_uservec_t()
+    if ida_hexrays.restore_user_lvar_settings(lvars, f):
+        out.append((ida_hexrays.save_user_lvar_settings, lvars))
+    for what in ("cmts", "numforms", "iflags", "unions", "labels"):
+        if (said := getattr(ida_hexrays, f"restore_user_{what}")(f)) is not None:
+            out.append((getattr(ida_hexrays, f"save_user_{what}"), said))
+    return out
+
+
+def _new_start(start: int, after: int, jump: tuple[int, int] | None = None) -> None:
     """The first instruction of the function at `start` made anew, of
     another length: IDA keeps the one a function starts with. So the
     function starts at `after` meanwhile, and its name goes there with it.
     One that has no more than this, or that IDA drops as it has no more
-    left, is made again."""
+    left, is made again. `jump`: one that makes two of it (`_two`)."""
     end = max(ida.func_end(start) or after, after)
     named = [
         (ea, ida_name.get_name(ea), ida_name.is_public_name(ea))
@@ -260,10 +307,14 @@ def _new_start(start: int, after: int) -> None:
     sure = ida_typeinf.TINFO_DEFINITE if ida_nalt.is_userti(start) else ida_typeinf.TINFO_GUESSED
     said = {rep: c for rep in (False, True) if (c := ida_funcs.get_func_cmt_ea(start, rep))}
     more = ida.func_start(after) == start  # else `after` may be the next function's
+    in_c = _in_c(start)
     if more:
         ida_funcs.set_func_start(start, after)
     ida_bytes.del_items(start, ida_bytes.DELIT_SIMPLE, after - start)
-    ida_ua.create_insn(start)
+    if jump is not None:
+        _two(start, jump)
+    else:
+        ida_ua.create_insn(start)
     if more and ida.func_start(after) == after:
         ida_funcs.set_func_start(after, start)
     if ida.func_start(start) != start:
@@ -272,6 +323,8 @@ def _new_start(start: int, after: int) -> None:
             ida_typeinf.apply_tinfo(start, t, sure)
         for rep, c in said.items():
             ida_funcs.set_func_cmt_ea(start, c, rep)
+    for save, what in in_c:
+        save(start, what)
     if any((ida_name.get_name(ea), ida_name.is_public_name(ea)) != (name, public) for ea, name, public in named):
         for ea in (start, after):
             ida_name.set_name(ea, "", ida_name.SN_NOWARN)

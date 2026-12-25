@@ -501,6 +501,81 @@ fn code_a_patch_took_away_comes_back() {
     }
 }
 
+/// The start of a function moves aside as its first instruction gets
+/// another length, or is made two by a jump into it, and Hex-Rays has what
+/// was said in the C by that start.
+#[test]
+fn a_function_keeps_all_that_was_said_through_a_patch_at_its_start() {
+    let e = Env::new(&["hello2", "theirs_aarch64.o"]);
+    // the patched function itself; and one that another's patch jumps into
+    for (file, f, var, line, at, patch) in [
+        (
+            "hello2",
+            "compute",
+            "a1",
+            "compute+0x1d",
+            "compute",
+            "b801000000",
+        ),
+        (
+            "theirs_aarch64.o",
+            "fourth_word",
+            "list",
+            "fourth_word+0xc",
+            "0x2c",
+            "02000014",
+        ),
+    ] {
+        e.obj(&["open", file]);
+        let rda = |c: &str| e.ok(&format!("-d {file} {c}"));
+        if var == "list" {
+            rda(&format!("type apply {f} 'long {f}(int *list)'"));
+        }
+        rda(&format!("lvar cmt {f} {var} 'an argument'"));
+        rda(&format!("cmt set {f} 'a function' --kind func"));
+        rda(&format!("cmt set {line} 'a line of the C' --kind dec"));
+        rda(&format!("tag add {f} decoded"));
+        let all = || {
+            [
+                format!("dec {f}"),
+                format!("dis {f}"),
+                format!("fn get {f}"),
+                "export".into(),
+            ]
+            .map(|c| rda(&c))
+        };
+        let before = all();
+        has(
+            &before[0],
+            &["an argument", "a function", "a line of the C"],
+        );
+        rda(&format!("patch bytes {at} {patch}"));
+        has(
+            &rda("export"),
+            &[
+                "'an argument'",
+                "'a function'",
+                "'a line of the C'",
+                "decoded",
+            ],
+        );
+        rda(&format!("fn get {f}"));
+        rda(&format!("patch rm {at}"));
+        let after = all();
+        for i in 0..3 {
+            assert_eq!(after[i], before[i], "{f}");
+        }
+        let work = |x: &str| {
+            x.lines()
+                .filter(|l| !l.starts_with('#'))
+                .map(String::from)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(work(&after[3]), work(&before[3]), "{f}");
+        rda("close");
+    }
+}
+
 #[test]
 fn long_patches_and_what_a_comment_replaces() {
     let e = Env::new(&["hello"]);
