@@ -9,6 +9,7 @@ import ida_funcs
 import ida_ida
 import ida_idaapi
 import ida_idp
+import ida_loader
 import ida_nalt
 import ida_name
 import ida_netnode
@@ -127,6 +128,13 @@ def foreign(ea: int) -> bool:
 def is_extern(si) -> bool:
     """An extern segment: imports, or rda's EXTERN_CALLS."""
     return si.get_type() == ida_segment.SEG_XTRN
+
+
+def is_object_file() -> bool:
+    """The input is for a linker, which writes the addresses in its code: to
+    what another file has, IDA wrote made-up ones."""
+    kind = ida_loader.get_file_type_name()
+    return ida_ida.inf_get_filetype() == ida_ida.f_COFF or "(Relocatable)" in kind or "(OBJECT)" in kind
 
 
 def room(ea: int) -> tuple[int, int] | None:

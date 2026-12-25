@@ -2129,7 +2129,7 @@ fn calls_through_a_pointer_slot() {
 fn patch_asm() {
     // AArch64: a target named as `dis` prints it, IDA's @PAGE
     // and @PAGEOFF, pointer authentication; one write to undo
-    let e = Env::new(&["tree.o", "hello", "btf_i386.o", "shapes"]);
+    let e = Env::new(&["tree.o", "hello", "btf_i386.o", "shapes", "driver.o"]);
     e.obj("open tree.o");
     let p = e.obj(
         "patch asm _enable 'PACIBSP; BL _rd; CBZ W0, _start\nADRP X8, #_start@PAGE; ADD X8, X8, #_reset@PAGEOFF; RETAB'",
@@ -2196,6 +2196,8 @@ fn patch_asm() {
         ("mov eax, 010", "b80a000000 mov eax, 0xa"), // no octal
         ("mov eax, -1", "b8ffffffff mov eax, 0xffffffff"),
         ("nop; jmp $", "90ebfe nop; jmp short loc_4011A2"),
+        ("jmp $+010", "eb08 jmp short near ptr loc_4011A9+2"),
+        ("pushf; bnd retn", "669cf2c3 pushf; bnd retn"),
         ("db 90h, 0c3h", "90c3 nop; retn"),
         // an address as rda prints it
         ("mov edi, 00401136", "bf36114000 mov edi, offset add"),
@@ -2236,6 +2238,17 @@ fn patch_asm() {
             assert_eq!(now.split(' ').next(), r["bytes"].as_str(), "{code}");
         }
     }
+    // an object file has it where the linker writes it
+    assert_eq!(
+        asm("btf_i386.o", "080000c7", "mov ds:port, eax"),
+        "a30c010008 mov ds:port, eax"
+    );
+    let moved = "mov ds:port, ecx"; // its address is a byte further on
+    e.fails(
+        &["-d", "btf_i386.o", "patch", "asm", "080000c7", moved],
+        2,
+        &["the linker writes an address at 080000c8"],
+    );
     // what another file has: its stub here, or no address to write
     e.obj("open shapes");
     let throws = "call std::__throw_logic_error(char const*)";
@@ -2257,6 +2270,19 @@ fn patch_asm() {
             "__cxa_finalize is in another file, and this one has no stub of it",
             "its pointer is __cxa_finalize_ptr",
         ],
+    );
+    // this calls it through its pointer
+    let start = "call __libc_start_main";
+    e.fails(
+        &["-d", "hello", "patch", "asm", "0040105f", start],
+        2,
+        &["this one has no stub of it"],
+    );
+    // a kext's calls of the kernel go to where that is
+    e.obj("open driver.o");
+    assert_eq!(
+        asm("driver.o", "00000004", "BL ext_1000"),
+        "ff030094 BL ext_1000"
     );
     // C++ names as `dis` has them
     let new = "call operator new(ulong)";

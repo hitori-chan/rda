@@ -13,6 +13,7 @@ import re
 
 import ida_auto
 import ida_bytes
+import ida_fixup
 import ida_frame
 import ida_funcs
 import ida_ida
@@ -25,6 +26,7 @@ import ida_segregs
 import ida_typeinf
 import ida_ua
 import ida_xref
+import idc
 
 from . import before, ctx, err, fmt, frames, hooks, ida, imports, names, relocs, target
 from .before import NODE
@@ -463,12 +465,14 @@ def _to(text: str, line: str, jumps: bool = False, pc: int | None = None) -> int
     """The address `text` is, for an instruction that `jumps` there or not.
     What another file has is at no address the file could use: a jump goes to
     its stub here, or, in an object file, where the instruction at `pc` does,
-    as the linker writes that one's target."""
+    as the linker writes that one's target (`_linked` checks where)."""
     try:
         to = target.must_map(target.resolve(text, fuzzy=False), text)
     except err.Err as e:
         raise err.bad_args(f"patch asm: `{line}`: {e.msg}", e.hint) from None
-    if not _elsewhere(to) or pc is not None and any(x.to == to for x in ida.refs_from(pc)):
+    if not _elsewhere(to):
+        return to
+    if pc is not None and ida.is_object_file() and any(x.to == to for x in ida.refs_from(pc)):
         return to
     if jumps and (stubs := imports.stubs_of(to)):
         return stubs[0]
@@ -481,10 +485,26 @@ def _to(text: str, line: str, jumps: bool = False, pc: int | None = None) -> int
     )
 
 
+def _linked(ea: int, data: bytes) -> None:
+    """Refuses `data` for the instruction at `ea` of an object file unless it
+    has all that the linker writes there in the same place."""
+    d, at = ida_fixup.fixup_data_t(), ida_fixup.get_next_fixup_ea(ea - 1)
+    while at < ida_bytes.get_item_end(ea) and ida_fixup.get_fixup(d, at):
+        if data[at - ea :][: d.calc_size()] != ida_bytes.get_bytes(at, d.calc_size()):
+            raise err.bad_args(
+                f"patch asm: the linker writes an address at {fmt.addr(at)}, for the instruction that is there: this one "
+                "has it elsewhere",
+                "one of the same form, or a name of this file",
+            )
+        at = ida_fixup.get_next_fixup_ea(at)
+
+
 def _elsewhere(ea: int) -> bool:
     """What is at `ea` is an import, which IDA has a made-up address for. A
-    PE file's is its pointer, in the file."""
-    return ida.is_extern(ida.seg(ea)) and _file_offset(ea) < 0
+    PE file's is its pointer, in the file; a kext's calls of the kernel
+    (EXTERN_CALLS) go to where it is."""
+    si = ida.seg(ea)
+    return ida.is_extern(si) and si.get_name() != ida.EXTERN_CALLS and _file_offset(ea) < 0
 
 
 def _a64(ea: int, lines: list[str]) -> list[str]:
@@ -501,8 +521,11 @@ def _a64(ea: int, lines: list[str]) -> list[str]:
                 f"patch asm: `{line}`: a literal pool needs room rda doesn't know of",
                 "build the value with MOV and MOVK",
             )
+        same = pc if m == idc.print_insn_mnem(pc).lower() else None  # what the linker writes is for this one
         for j, o in enumerate(ops):  # name@PAGEOFF: the low 12 bits
-            ops[j] = _PAGE.sub(lambda g, line=line: f"#{_to(g[1], line) & 0xFFF:#x}" if g[2] else g[0], o)
+            ops[j] = _PAGE.sub(
+                lambda g, line=line, pc=same: f"#{_to(g[1], line, pc=pc) & 0xFFF:#x}" if g[2] else g[0], o
+            )
         k = _TARGETS.get(m)
         if k is None and m.startswith(("b.", "bc.")):
             k = 0
@@ -512,7 +535,8 @@ def _a64(ea: int, lines: list[str]) -> list[str]:
             o = ops[k]
             g = _PAGE.fullmatch(o)
             if g is not None or not o.startswith("#"):
-                to = _to(g[1] if g is not None else o, line, m not in _LITERAL and not m.startswith("adr"), pc)
+                jumps = m not in _LITERAL and not m.startswith("adr")
+                to = _to(g[1] if g is not None else o, line, jumps, pc if m in ("b", "bl") else same)
                 off = (to & ~0xFFF) - (pc & ~0xFFF) if m == "adrp" else to - pc
                 ops[k] = f"#{off}"
         out.append(f"{mn} {', '.join(ops)}".strip())
@@ -541,17 +565,20 @@ _X86_MNEMONIC = {
     (32, "popf"): "popfd",
     (32, "iret"): "iretd",
     (64, "iret"): "iretd",
+    (64, "pushf"): "pushfw",
+    (64, "popf"): "popfw",
 }
 _X86_PREFIX = {"bnd": ".byte 0xf2;", "hnt": ".byte 0x2e;", "ht": ".byte 0x3e;"}  # no words of LLVM's
 _X86_DATA = {"db": ".byte", "dw": ".short", "dd": ".long", "dq": ".quad"}
 HERE = ".Lrda"  # the label of the first instruction
 
 
-def _x86(ea: int, lines: list[str]) -> list[str]:
+def _x86(ea: int, lines: list[str], imports_: list[int] | None = None) -> list[str]:
     """The instructions as llvm-mc takes them, for the mode the code at `ea`
     runs in: what a name or an address stands for made its offset from
     `HERE` where the instruction has it relative (a branch, 64-bit data), its
-    number elsewhere. A name may stand where `dis` prints one."""
+    number elsewhere. A name may stand where `dis` prints one. `imports_`
+    gets those named that a linker writes the address of."""
     from . import code
 
     bits = 16 << ida.seg(ea).get_bitness()
@@ -580,8 +607,14 @@ def _x86(ea: int, lines: list[str]) -> list[str]:
             )
         return str(int(text))  # to LLVM `010` is 8
 
+    def to_(text: str, line: str, jumps: bool = False) -> int:
+        to = _to(text, line, jumps, pc)
+        if imports_ is not None and _elsewhere(to):
+            imports_.append(to)
+        return to
+
     def at(text: str, line: str) -> int:
-        return int(text, 0) if re.fullmatch(r"0x[0-9a-f]+", text, re.IGNORECASE) else _to(text, line)
+        return int(text, 0) if re.fullmatch(r"0x[0-9a-f]+", text, re.IGNORECASE) else to_(text, line)
 
     def near(to: int) -> str:
         off = to - ea
@@ -603,7 +636,7 @@ def _x86(ea: int, lines: list[str]) -> list[str]:
         if not rest or "{" in rest or _X86_REGISTER.fullmatch(rest):
             return op
         if rest.lower().startswith("offset "):
-            return size + f"{_to(rest[7:].strip(), line):#x}"
+            return size + f"{to_(rest[7:].strip(), line):#x}"
         flat = seg is None or seg.lower() not in ("fs", "gs")
         if seg is None and printed(rest):
             return size + f"{int(rest, 16):#x}"
@@ -620,7 +653,7 @@ def _x86(ea: int, lines: list[str]) -> list[str]:
                     return g[0]
                 if stack and g[0] in frame:
                     return f"({frame[g[0]]:#x})"
-                return near(_to(g[0], line)) if here else f"{_to(g[0], line):#x}"
+                return near(to_(g[0], line)) if here else f"{to_(g[0], line):#x}"
 
             rest = _X86_TERM.sub(term, rest)
             if here and not regs and HERE in rest:
@@ -628,7 +661,7 @@ def _x86(ea: int, lines: list[str]) -> list[str]:
         elif (
             is_name(rest) or printed(rest) or (bits == 64 and (seg or "").lower() == "cs")
         ):  # what is there, as `dis` prints it
-            rest = f"[rip+{near(at(rest, line))}]" if bits == 64 and flat else f"[{_to(rest, line):#x}]"
+            rest = f"[rip+{near(at(rest, line))}]" if bits == 64 and flat else f"[{to_(rest, line):#x}]"
         elif seg is not None:  # fs:0x28
             rest = f"[{rest}]"
         else:
@@ -639,6 +672,7 @@ def _x86(ea: int, lines: list[str]) -> list[str]:
 
     out = [f".code{bits}", f"{HERE}:"]
     for i, line in enumerate(lines):
+        pc = None if i else ea  # where the next ones are is LLVM's to say
         words, rest = [], _X86_NUMBER.sub(r"0x\1", line)
         while not words or words[-1].lower() in code.PREFIXES or words[-1].endswith(";"):
             w, _, rest = rest.partition(" ")
@@ -656,9 +690,9 @@ def _x86(ea: int, lines: list[str]) -> list[str]:
             plain = _X86_OPERAND.fullmatch(to)[3] == to and "[" not in to and not to.lower().startswith("far ")
             if g := _X86_HERE.fullmatch(to):
                 words[0] = f"{HERE}{i}: {words[0]}"
-                ops = [f"{HERE}{i}{g[1] or ''}"]
+                ops = [HERE + str(i) + _X86_DECIMAL.sub(lambda g: str(int(g[0])), g[1] or "")]
             elif plain and not _X86_REGISTER.fullmatch(to) and (direct or not pointer(to)):
-                ops = [near(_to(to, line, True, None if i else ea))] if to else []
+                ops = [near(to_(to, line, True))] if to else []
             else:
                 ops = [data(to, line)]
         else:
@@ -695,6 +729,10 @@ def patch_asm(args: dict) -> dict:
     ph = ida_idp.ph_get_id()
     if args.get("hex") is not None:
         data = bytes.fromhex(args["hex"])
+        if ph == ida_idp.PLFM_386 and ida.is_object_file():
+            _x86(ea, lines, named := [])
+            if named:
+                _linked(ea, data)
     elif ph == ida_idp.PLFM_386 and ida.seg(ea).get_bitness():
         return {"data": {"assemble": {"triple": "x86_64", "head": 2, "lines": _x86(ea, lines)}}}
     elif ph == ida_idp.PLFM_ARM and ida_ida.inf_is_64bit():
