@@ -2252,6 +2252,14 @@ fn patch_asm() {
             "its pointer is __cxa_finalize_ptr",
         ],
     );
+    // 16-bit code, a DOS program: LLVM writes 32-bit instructions
+    let mut dos = vec![0; 32];
+    dos[..10].copy_from_slice(b"MZ\x2d\0\x01\0\0\0\x02\0");
+    dos[12] = 0xff;
+    dos.extend(b"\xb8\0\0\xe8\x04\0\xb4\x4c\xcd\x21\x33\xc0\xc3");
+    std::fs::write(e.work().join("dos.exe"), dos).unwrap();
+    e.obj("open dos.exe");
+    e.fails("-d dos.exe patch asm start ret", 2, &["no 16-bit code"]);
 }
 
 #[test]

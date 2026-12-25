@@ -944,7 +944,7 @@ to its stub; with none here, the error names its pointer.
   `BRAA`). `#N` as a target is an offset from the instruction. IDA's
   `#sym@PAGE` and `#sym@PAGEOFF` work. A literal pool (`LDR X0, =V`) is
   refused.
-- **x86, of 16, 32 and 64 bits:** a stack variable by its name in the
+- **x86, of 32 and 64 bits:** a stack variable by its name in the
   function at ADDR (`[rbp+var_4]`), a variable as `dis` has it
   (`cs:counter`, `offset aHello`), an address as rda prints it
   (`mov edi, 00401174`). Other numbers are decimal, but for `0x10` and

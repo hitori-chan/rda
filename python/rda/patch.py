@@ -535,7 +535,7 @@ _X86_HERE = re.compile(r"\$\s*([+-]\s*(?:0x[0-9a-f]+|[0-9]+))?", re.IGNORECASE) 
 _X86_TERM = re.compile(r"[^\s\[\]+*-]+")
 # where LLVM has another name for IDA's, or the name for another one
 _X86_MNEMONIC = {
-    (b, name): of for b in (16, 32, 64) for name, of in (("retn", "ret"), ("retnw", "data16 ret"), ("iretw", "iret"))
+    (b, name): of for b in (32, 64) for name, of in (("retn", "ret"), ("retnw", "data16 ret"), ("iretw", "iret"))
 } | {
     (32, "pushf"): "pushfd",
     (32, "popf"): "popfd",
@@ -694,14 +694,14 @@ def patch_asm(args: dict) -> dict:
     ph = ida_idp.ph_get_id()
     if args.get("hex") is not None:
         data = bytes.fromhex(args["hex"])
-    elif ph == ida_idp.PLFM_386:
+    elif ph == ida_idp.PLFM_386 and ida.seg(ea).get_bitness():
         return {"data": {"assemble": {"triple": "x86_64", "head": 2, "lines": _x86(ea, lines)}}}
     elif ph == ida_idp.PLFM_ARM and ida_ida.inf_is_64bit():
         triple = "aarch64_be" if ida_ida.inf_is_be() else "arm64e-apple-darwin"
         return {"data": {"assemble": {"triple": triple, "head": 0, "lines": _a64(ea, lines)}}}
     else:
         raise err.bad_args(
-            "patch asm assembles x86 and AArch64",
+            "patch asm assembles x86, but no 16-bit code, and AArch64",
             'write the bytes: `rda patch bytes ADDR "…"`',
         )
     end = ea + len(data)
