@@ -490,18 +490,22 @@ fn a_guessed_prototype_goes_with_the_code_a_patch_replaced() {
     assert!(c.contains("return 1;") && !c.contains("a1"), "{c}");
 }
 
-/// A jump into the middle of another function's first instruction: IDA has
-/// code there alone then, and no function.
+/// A jump into the middle of another function's first instruction leaves
+/// that function as it is.
 #[test]
-fn a_function_a_patch_takes_away_is_named() {
+fn a_function_a_patch_jumps_into_stays() {
     let e = Env::new(&["shapes"]);
     e.obj("open shapes");
-    let size = e.obj("fn get 0x2070")["size"].clone();
-    let gone =
-        "no function now, nor what was said of it: .strlen (00002070); `rda undo` brings it back";
-    has(&e.run("patch bytes 0x2060 7510").err, &[gone]);
-    e.ok("undo");
-    assert_eq!(e.obj("fn get 0x2070")["size"], size);
+    e.ok("cmt set 0x2070 mine");
+    let all = || ["fn get", "dec", "dis"].map(|c| e.ok(&format!("{c} 0x2070")));
+    all();
+    let before = all();
+    let r = e.run("patch bytes 0x2060 7510");
+    assert!(!r.err.contains("no function now"), "{}", r.err);
+    has(&e.ok("dis 0x2060"), &["jnz     short near ptr .strlen+2"]);
+    assert_eq!(all(), before);
+    e.ok("patch rm 0x2060");
+    assert_eq!(all(), before);
 }
 
 #[test]
@@ -552,6 +556,406 @@ fn code_a_patch_took_away_comes_back() {
             assert_eq!(all(), before, "{f} {n}");
         }
         rda("close");
+    }
+}
+
+/// What new code changes beside itself, `patch rm` brings back: a switch's
+/// table in the code, which IDA reads as instructions with the jump gone;
+/// the frame, from the pushes a function starts with; the registers saved
+/// there, else variables in the C; a function that code in the middle of
+/// another calls; the return address's size, of a function that returns far.
+#[test]
+fn what_a_patch_did_around_it_goes_with_it() {
+    let files = [
+        "inline_table.o",
+        "walks_aarch64.o",
+        "shapes",
+        "hello2",
+        "cases",
+    ];
+    let e = Env::new(&files);
+    for f in files {
+        e.obj(&format!("open {f}"));
+    }
+    let rda = |f: &str, c: &str| e.ok(&format!("-d {f} {c}"));
+    for (file, f, patches) in [
+        // the table's jump, `push {r4, lr}`
+        (
+            "inline_table.o",
+            "by_kind",
+            // at 1, too: a file loaded at 0
+            &["0x1c 00000000", "0x1c 00bf00bf", "0 00000000", "1 414141"][..],
+        ),
+        // `stp x20, x19, …`
+        ("walks_aarch64.o", "words", &["0x734 ffffffff"]),
+        ("walks_aarch64.o", "after_the_last", &["0x780 00000000"]),
+        // `call` into its own far part; `retf`
+        ("shapes", "main", &["0x2390 e8c6feffff", "0x2852 cb"]),
+        ("hello2", "add", &["0x401149 cb"]),
+        // MIPS: the registers saved first
+        (
+            "cases",
+            "0x2022c",
+            &["0x20230 1e69fedaa0eee8b9997f5c7c2999fdaf"],
+        ),
+    ] {
+        let all = || {
+            let c = rda(file, &format!("dec {f}")); // first: it gives the stack's variables types
+            (rda(file, &format!("dis {f}")), c)
+        };
+        let before = all();
+        for p in patches {
+            rda(file, &format!("patch bytes {p}"));
+            rda(file, &format!("dec {f}"));
+            let at = p.split(' ').next().unwrap();
+            rda(file, &format!("patch rm {at}"));
+            assert_eq!(all(), before, "{file} {p}");
+        }
+        assert_eq!(e.rows(&format!("-d {file} patch ls")).len(), 0);
+    }
+    assert_eq!(
+        e.run("-d shapes fn ls sub_225B").out,
+        "",
+        "the patch's own function"
+    );
+    e.ok("-d hello2 cmt set 0x40113a inside");
+    let r = e.run("-d hello2 patch bytes 0x401137 488b05");
+    let note = "gone: the comment at 0040113a; `patch rm` brings it back";
+    has(&r.err, &["inside an instruction now", note]);
+}
+
+/// What people say around a patch, before it is made or after, stays as it
+/// goes: the database is as another with the same work and no patch.
+#[test]
+fn work_beside_a_patch_stays_as_it_goes() {
+    const STATE: &str = "import idautils as u, ida_bytes as b, ida_funcs as F, ida_nalt as N, idc
+for h in u.Heads():
+    f, to = b.get_flags(h), [(hex(x.to), x.type) for x in u.XrefsFrom(h)]
+    shown = f >> 32 & 0xffffffff, f >> 20 & 0xff if b.is_code(f) else 0, N.get_aflags(h) & 0xff0000
+    print(hex(h), b.get_item_size(h), b.is_code(f), shown, b.get_cmt(h, 0), b.get_cmt(h, 1), idc.get_name(h), to)
+for f in u.Functions():
+    said = idc.get_type(f), F.get_func_cmt_ea(f, 0)
+    print(hex(f), F.get_func_flags(f) & 3, said, [(hex(s), hex(e)) for s, e in u.Chunks(f)])";
+    let stack = "py 'import ida_frame as R, ida_typeinf as T; \
+                 print(R.define_stkvar_ea(0x40116a, \"mine\", -0x14, T.tinfo_t(\"int\")))'";
+    let sign =
+        "py 'import ida_bytes as b; print(b.toggle_sign(0x401172, 1), b.toggle_bnot(0x401172, 1))'";
+    let field = "py 'import idc, ida_typeinf as T; \
+                 T.idc_parse_types(\"struct pt {int x; int y;};\", 0); \
+                 print(idc.op_stroff(0x40117a, 1, T.get_named_type_tid(\"pt\"), 0))'";
+    // what the patch meets, said before it, the patch, said after it
+    let hello2: &[(&str, &[&str], &str, &[&str])] = &[
+        (
+            "data in what it jumps over",
+            &[],
+            "0x401172 488b0502000000eb080606060606060606",
+            &[],
+        ),
+        ("data far from it", &[], "0x401187 8b05832e0000", &[]),
+        (
+            "a comment beside it",
+            &["cmt set 0x40118a beside"],
+            "0x40118b 80",
+            &[],
+        ),
+        (
+            "a comment inside its code",
+            &["cmt set 0x40113a inside"],
+            "0x401137 488b05",
+            &["dis add"],
+        ),
+        (
+            "a comment on it",
+            &["cmt set 0x401137 on"],
+            "0x401137 ffffffffff",
+            &[],
+        ),
+        (
+            "a comment on its code",
+            &[],
+            "0x401142 9090",
+            &["cmt set 0x401142 since"],
+        ),
+        ("a stack variable", &[stack], "0x40116a 90909090", &[]),
+        ("a number's sign", &[sign], "0x40116a 90909090", &[]),
+        (
+            "a struct's field",
+            &[field],
+            "0x401172 ffffffffffffffffff",
+            &["dis 0x40116a"],
+        ),
+        (
+            "a function's start",
+            &[
+                "sym rename 0x40116a sum",
+                "cmt set 0x40116a said --kind func",
+            ],
+            "0x40116a 06",
+            &["dis 0x40116a"],
+        ),
+        (
+            "a function's end since",
+            &[],
+            "0x401182 90",
+            &["fn rm 0x40116a", "fn create 0x40116a --end 0x401194"],
+        ),
+        (
+            "a prototype given since",
+            &[],
+            "0x401151 9090",
+            &["type apply add 'void __noreturn add(int, int)'"],
+        ),
+        (
+            "a prototype given before",
+            &["type apply add 'int add(int a, int b)'"],
+            "0x401151 ebfe",
+            &[],
+        ),
+    ];
+    let comments: &[&str] = &[
+        "cmt set 0x1c jump",
+        "cmt set 0x20 table",
+        "cmt set 0x28 case",
+    ];
+    let table: &[(&str, &[&str], &str, &[&str])] = &[
+        ("a switch", comments, "0 00000000", &[]),
+        ("a switch's jump", &[], "0x1c 00000000", &[]),
+        (
+            "a switch's case",
+            &["cmt set 0x2a two --kind repeatable"],
+            "0x2a 00bf",
+            &[],
+        ),
+    ];
+
+    let shapes: &[(&str, &[&str], &str, &[&str])] = &[
+        ("an instruction", &[], "0x31fb 9090909090", &[]),
+        ("the frame's size", &[], "0x31a0 4881eca8000000", &[]),
+        (
+            "a variable named in the C",
+            &["lvar rename 0x31a0 dest target"],
+            "0x31a0 b801000000c3",
+            &[],
+        ),
+    ];
+
+    let mut wrong = vec![];
+    for (file, functions, cases) in [
+        ("hello2", &["0x401136", "0x40116a", "main"][..], hello2),
+        ("inline_table.o", &["by_kind"], table),
+        ("shapes", &["0x31a0"], shapes),
+    ] {
+        let e = Env::new(&[file]);
+        std::fs::copy(e.work().join(file), e.work().join("alone")).unwrap();
+        std::fs::write(e.work().join("state.py"), STATE).unwrap();
+        let both = |commands: &[&str]| {
+            for c in commands {
+                e.ok(&format!("-d {file} {c}"));
+                e.ok(&format!("-d alone {c}"));
+            }
+        };
+        let state = |f: &str| {
+            for _ in 0..2 {
+                for c in functions {
+                    e.run(&format!("-d {f} dec {c}")); // Hex-Rays' guesses, first
+                }
+            }
+            let dec = |c: &&str| e.run(&format!("-d {f} dec {c}")).out;
+            let dis = |c: &&str| e.run(&format!("-d {f} dis {c}")).out;
+            let c: Vec<_> = functions.iter().map(dec).collect();
+            let asm: Vec<_> = functions.iter().map(dis).collect();
+            (c, asm, e.ok(&format!("-d {f} py -F state.py")))
+        };
+        for f in [file, "alone"] {
+            e.obj(&format!("open {f}"));
+        }
+        for (what, before, patch, after) in cases {
+            both(before);
+            state(file);
+            state("alone");
+            let at = patch.split(' ').next().unwrap();
+            e.ok(&format!("-d {file} patch bytes {patch}"));
+            e.run(&format!("-d {file} dec {}", functions[0]));
+            e.run(&format!("-d {file} dec {at}"));
+            both(after);
+            e.ok(&format!("-d {file} patch rm {at}"));
+            if state(file) != state("alone") {
+                wrong.push(what);
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "not as without the patch: {wrong:#?}");
+}
+
+/// A call that a patch makes has a function start there. It goes with the
+/// patch, but not with what someone said in its C.
+#[test]
+fn a_function_a_patch_made_stays_with_work_in_its_c() {
+    let e = Env::new(&["shapes"]);
+    e.obj("open shapes");
+    let made = |work: Option<&str>| {
+        e.ok("patch bytes 0x2390 e8c6feffff");
+        e.ok("dec main");
+        e.ok("dec sub_225B");
+        if let Some(work) = work {
+            e.ok(work);
+        }
+        e.ok("patch rm 0x2390");
+        e.run("fn ls sub_225B").out
+    };
+    assert_eq!(made(None), "");
+    has(&made(Some("lvar rename sub_225B v3 person")), &["sub_225B"]);
+    has(&e.ok("dec sub_225B"), &["person"]);
+}
+
+/// 0.56 took no notes of what a patch changed: the function gets its
+/// variables from IDA then.
+#[test]
+fn a_patch_without_notes_leaves_no_bare_offsets() {
+    let e = Env::new(&["hello2"]);
+    e.obj("open hello2");
+    let all = || ["dec", "dis"].map(|c| e.ok(&format!("{c} add")));
+    let before = all();
+    e.ok("patch bytes 0x401136 b801000000c3");
+    e.ok("dec add");
+    e.ok(&[
+        "py",
+        "import json, ida_netnode; n = ida_netnode.netnode('$ rda patches')
+runs = json.loads(n.getblob(0, 'J'))
+for run in runs.values(): del run['noted']
+n.delblob(0, 'J'); n.setblob(json.dumps(runs).encode(), 0, 'J')
+for tag in 'INKLMQ': n.altdel_all(tag); n.supdel_all(tag)",
+    ]);
+    e.ok("patch rm 0x401136");
+    assert_eq!(all(), before);
+}
+
+/// Several patches, some over others, looked at in C and taken back in
+/// another order: each item, each reference, each function and comment is as
+/// it was before the first.
+#[test]
+fn patches_taken_back_in_any_order_leave_nothing() {
+    let files = ["walks_aarch64.o", "shapes", "hello2"];
+    let e = Env::new(&files);
+    let items = "import idautils as u, ida_bytes as b; \
+        [(h, b.get_item_size(h), b.get_flags(h) & 0x600, [(x.to, x.type) for x in u.XrefsFrom(h)]) for h in u.Heads()]";
+    for f in files {
+        e.obj(&format!("open {f}"));
+    }
+    for (file, f, patches, order) in [
+        // over each other; the first's note is what counts
+        (
+            "walks_aarch64.o",
+            "0xa8c",
+            &[
+                "0xa94 ffffffffffffffff",
+                "0xa96 ffffffff",
+                "0xa98 ffffffffffffffff",
+            ][..],
+            &["0xa94", "0xa98", "0xa96"][..],
+        ),
+        // into the padding behind the function
+        (
+            "shapes",
+            "0x2aa0",
+            &["0x2aa4 ffffffff", "0x2aa6 ffffffffffffffff"],
+            &["0x2aa6", "0x2aa4"],
+        ),
+        ("shapes", "0x2ab0", &["0x2ab1 e900000000"], &["0x2ab1"]),
+        // a loop: Hex-Rays has its callers not return either
+        (
+            "hello2",
+            "main",
+            &["0x401146 ebfe", "0x40114a 90"],
+            &["0x40114a", "0x401146"],
+        ),
+    ] {
+        let all = || {
+            let decs = ["dec", "dis"].map(|c| e.ok(&format!("-d {file} {c} {f}")));
+            let ls = ["fn ls", "cmt ls"].map(|c| e.ok(&format!("-d {file} {c}")));
+            (decs, ls, e.ok(&["-d", file, "py", items]))
+        };
+        all(); // Hex-Rays' guesses
+        let before = all();
+        for p in patches {
+            e.ok(&format!("-d {file} patch bytes {p}"));
+            e.run(&format!("-d {file} dec {f}"));
+        }
+        for at in order {
+            e.run(&format!("-d {file} patch rm {at}")); // patches side by side are one
+        }
+        assert_eq!(e.rows(&format!("-d {file} patch ls")).len(), 0, "{file}");
+        let now = all();
+        assert_eq!(now.0, before.0, "{file} {patches:?}");
+        assert_eq!(now.1, before.1, "{file} {patches:?}");
+        assert!(
+            now.2 == before.2,
+            "{file} {patches:?}: items or references differ"
+        );
+    }
+}
+
+/// IDA names and types some by itself: `main`, by the code that calls it; a
+/// C++ method's parameters, by its name. Neither goes with the bytes.
+#[test]
+fn a_patched_function_keeps_what_ida_knows_of_it() {
+    let e = Env::new(&["shapes", "inherit.o"]);
+    e.obj("open shapes");
+    e.obj("open inherit.o");
+    e.ok("-d shapes dec main");
+    e.ok("-d shapes patch bytes main 4157"); // the bytes that are there
+    has(
+        &e.ok("-d shapes dec main"),
+        &["main(int argc, const char **argv"],
+    );
+    e.ok("-d shapes undo");
+
+    let c = || e.ok("-d inherit.o dec 0x50");
+    let before = c();
+    has(&before, &["Fend *__fastcall Fend::release(Fend *this)"]);
+    e.ok("-d inherit.o patch bytes 0x54 1f2003d5"); // a NOP
+    has(&c(), &["Fend::release(Fend *this)"]);
+    e.ok("-d inherit.o patch rm 0x54");
+    assert_eq!(c(), before);
+}
+
+/// Hex-Rays reads a pointer in a patched function, and IDA shows the number
+/// that its caller gives it as an address: not after the patch.
+#[test]
+fn a_number_is_no_address_once_the_patch_is_gone() {
+    let e = Env::new(&["numbers.so"]);
+    e.obj("open numbers.so");
+    let state = || {
+        for f in ["five", "plus", "with_a_number"] {
+            e.ok(&format!("dec {f}"));
+        }
+        (e.ok("dec with_a_number"), e.ok("dis with_a_number"))
+    };
+    state();
+    let before = state();
+    has(&before.1, &["mov     edi, 0x24"]);
+    e.ok("patch bytes plus+3 8b3f90"); // `mov edi, [rdi]`
+    has(&state().1, &["mov     edi, (offset "]);
+    e.ok("patch rm plus+3");
+    assert_eq!(state(), before);
+}
+
+/// How an operand is shown is people's to say, and comes back.
+#[test]
+fn operands_are_shown_as_before_a_patch() {
+    let e = Env::new(&["hello2"]);
+    e.obj("open hello2");
+    e.ok(&["type", "create", "enum Step { STEP_ONE = 1 };"]);
+    // `mov esi, 3` in binary, `add eax, 1` by its name
+    let show = "import ida_bytes as b, ida_typeinf as t; b.op_bin(0x40118d, 1); \
+                b.op_enum(0x401199, 1, t.get_named_type_tid('Step'), 0)";
+    e.ok(&["py", show]);
+    let before = e.ok("dis compute");
+    has(&before, &["mov     esi, 11b", "add     eax, STEP_ONE"]);
+    for hex in ["0f1f440000", "b8b8b8b8b8b8b8b8b8b8b8b8b8b8b8"] {
+        e.ok(&["patch", "bytes", "0x40118d", hex]);
+        e.ok("patch rm 0x40118d");
+        assert_eq!(e.ok("dis compute"), before, "{hex}");
     }
 }
 

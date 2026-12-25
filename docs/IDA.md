@@ -31,6 +31,42 @@ here are in `python/rda/`.
   the next NUL, past the end of the item: use the item's.
 - **Patches.** A byte patched back to its original value is no longer
   "patched". IDA's undo reverts netnode writes too.
+- **Code read again** (`patch.py`) loses more than its bytes, and
+  `before.py` gives that back:
+  - `del_items` takes the names and types that IDA gave by itself
+    (`main`), and leaves people's.
+  - An instruction that nothing decodes at a function's start stays until
+    someone looks at its line, which drops the function.
+  - A jump into the middle of an instruction leaves that one, but for two
+    that IDA shows as one (`ADRL`): those it undoes, and with them the
+    function they start.
+  - A switch keeps the cases it had: `del_switch_info` first.
+  - A part of a function that `remove_func_tail_ea` takes may be made
+    again at once, smaller; and `add_func` fails where another function
+    has a part.
+  - The analysis makes a function at a call's target once: the kernel's
+    node `0xFF00000000000023` has a 1 by the address then, and none is made
+    there again (`before._unmake`).
+  - `ev_undefine` (`IDP_Hooks`) tells of each item before it goes; of a
+    switch, no event does.
+- **A stack frame made anew** (`frames.py`):
+  - A function's saved registers are variables in its C until
+    `ida_idp._processor_t.analyze_prolog`. Hex-Rays does it too, and
+    writes a switch's comments again.
+  - Hex-Rays says "function frame is wrong" of an empty frame, and of one
+    whose return address isn't as long as `FUNC_FAR` says.
+  - `delete_frame_members_ea` takes only members that are in the range
+    whole, and a member can't go where another is, or has its name.
+  - A member of a `udt_type_data_t` is freed with it: iterate while it
+    lives.
+- **Hex-Rays changes the callers** of a function it decompiles: whether
+  that returns spreads to them, and stays (`func_noret_changed`); the
+  arguments get comments with their types, and a number given to a
+  pointer is shown as an address.
+- **`apply_tinfo`** on a function also writes comments on the arguments of
+  its calls; `ida_nalt.set_tinfo` doesn't. `guess_tinfo` knows the
+  prototype of a mangled name and of `main`; of others it guesses from the
+  stack.
 - **Relocations.** `ida_fixup.patch_fixup_value` writes any processor's
   instruction again for a new target, and no hook hears of it. A
   register's value IDA worked out before stays until

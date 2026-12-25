@@ -617,6 +617,8 @@ def _theirs(call):
     """Hex-Rays' `call` for a script: what it changes, and queues, is IDA's
     as when rda decompiles; what waited in the queue is the script's."""
 
+    from . import before
+
     @functools.wraps(call)
     def run(*args, **kwargs):
         if _hexrays[0]:  # rda's own, which the script called
@@ -624,7 +626,7 @@ def _theirs(call):
         script_queues()
         empty = ida_auto.auto_is_ok()
         try:
-            with origin.watching(), _linux([*args, *kwargs.values()]):
+            with origin.watching(), before.later(), _linux([*args, *kwargs.values()]):
                 return call(*args, **kwargs)
         finally:
             queued(empty, ida_auto.auto_is_ok())
@@ -730,8 +732,10 @@ def analyse() -> None:
 def hexrays():
     """Around rda's call to Hex-Rays: what it changes meanwhile moves no
     `c_revision()` (the module's docstring), and is IDA's (origin.py)."""
+    from . import before
+
     install()
-    with origin.watching():
+    with origin.watching(), contextlib.nullcontext() if _hexrays[0] else before.later():
         _hexrays[0] += 1
         try:
             yield

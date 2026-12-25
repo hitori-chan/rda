@@ -27,6 +27,7 @@ import ida_segment
 import ida_typeinf
 
 from . import ctx, err, fmt, hooks, ida, imports, names, origin, tags, templates
+from .before import in_c
 from .decomp import decompile, gui
 from .edit import item_comments, user_comments
 from .lvars import locator
@@ -45,6 +46,8 @@ _data: dict = {
     "types": None,
     "names": None,
     "funcs": None,
+    "cmts": None,
+    "off_items": False,
 }  # the baseline's, parsed once per blob (its size)
 _retyped: dict = {"size": None, "protos": set()}  # `retyped`, parsed once per `_BEFORE` blob
 _theirs: dict = {
@@ -147,10 +150,9 @@ def _bare(c: str) -> str:
 def ida_comments() -> tuple[Callable, Callable] | None:
     """Of a comment (address, kind, text): whether it is the baseline's, and
     whether IDA put it there since (origin.py). None without a baseline."""
-    b = baseline()
-    if b is None or "cmts" not in b:
+    base, off_items = (_cached()[k] for k in ("cmts", "off_items"))
+    if base is None:
         return None
-    base, off_items = b["cmts"], "off_items" in b
 
     def since(ea: int, kind: str, c: str) -> bool:
         if not off_items and loaders(ea, kind, c):
@@ -238,6 +240,8 @@ def _cached() -> dict:
             types=b.get("data", {}) if b is not None else None,
             names=b.get("names", {}) if b is not None else None,
             funcs=b.get("funcs", {}) if b is not None else None,
+            cmts=b.get("cmts") if b is not None else None,
+            off_items=b is not None and "off_items" in b,
         )
     return _data
 
@@ -385,27 +389,13 @@ def persons(f: int, kept: bool = False) -> bool:
     made, said = functions()
     if f in made or not kept and (f in said or tags.of(f)):
         return True
-    return _theirs["any"] and _has_c_work(f)
+    return _theirs["any"] and bool(in_c(f))
 
 
 def _is_said(f: int) -> bool:
     fl = ida_bytes.get_flags(f)
     noted = ida_bytes.has_cmt(fl) or any(ida_funcs.get_func_cmt_ea(f, rep) for rep in (False, True))
     return ida_bytes.has_user_name(fl) or ida_nalt.is_userti(f) or noted
-
-
-def _has_c_work(f: int) -> bool:
-    """`f`'s C has a comment or a setting: a variable's, or `_c_setting`."""
-    if not ida_hexrays.init_hexrays_plugin():
-        return False
-    cmts = ida_hexrays.restore_user_cmts(f)
-    if cmts is not None:
-        n = ida_hexrays.user_cmts_size(cmts)
-        ida_hexrays.user_cmts_free(cmts)
-        if n:
-            return True
-    info = ida_hexrays.lvar_uservec_t()
-    return ida_hexrays.restore_user_lvar_settings(info, f) and not info.lvvec.empty() or _c_setting(f)
 
 
 def _put_back(base: dict, before: dict) -> None:

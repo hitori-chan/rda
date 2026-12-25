@@ -435,9 +435,10 @@ decides:
 The baseline also tells a type someone applied from IDA's own
 (`annot.applied`), which computed accesses take as an object's extent.
 
-Tags live in `$ rda tags`, and the patch journal in `$ rda patches`. The
-baseline and the journal are blobs: IDA cuts a netnode's other values at
-1,024 bytes.
+Tags live in `$ rda tags`. `$ rda patches` has the patch journal, and for
+`patch rm` what was there before each patch and is otherwise since, item
+by item (`before.py`). The baseline, the journal and these notes are
+blobs: IDA cuts a netnode's other values at 1,024 bytes.
 
 ## Languages
 
@@ -818,6 +819,7 @@ python/rda/        the package in IDA
   a64 micro        what a function accesses through addresses it computes, for addrs: from AArch64's instructions, from Hex-Rays' microcode
   syms search codeindex rawtext   the read commands
   edit ltypes lvars tags patch   the writes
+  before frames    what was there before a patch, for patch rm; stack frames, read and made anew
   annot origin     the baseline, rda export; what IDA changed by itself since
   imports          another image's code as this database knows it: stubs, symbols, rda sym copy; a library's own stubs and GOT cells
   execs            the pass for code in segments IDA classed as data

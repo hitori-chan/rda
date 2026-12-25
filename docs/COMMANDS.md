@@ -917,10 +917,16 @@ Beside `address`, `loc` and `size`, rows have:
 | `code`, `padded` | in `patch asm`'s: the new instructions as IDA reads them; how many bytes of NOPs fill an x86 instruction it cut short |
 
 Code under a patch is read again, instruction by instruction; its
-function, names and comments stay, and `patch rm` brings all of it back. A
-note counts the bytes that were code and are no instruction now, and one
-names a function that is gone, as the new code jumps into the middle of
-its first instruction: only `rda undo` brings that back.
+function, names and comments stay. Notes say what doesn't: how many bytes
+that were code are no instruction now, a function whose start none can be
+read from, a comment that is inside an instruction now.
+
+`patch rm` leaves all as it was before the patch, but for what someone
+changed since: the code and data around it, functions, their stack
+variables, comments, how operands are shown, and what decompiling the new
+code changed in the functions that call it. Patches may go in any order.
+Only what Hex-Rays guesses it may word otherwise after (`int` for
+`_DWORD *`): `rda undo` brings back that too.
 
 `patch asm` takes instructions with `;` or a new line between.
 

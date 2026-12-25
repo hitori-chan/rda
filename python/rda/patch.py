@@ -5,7 +5,8 @@ rda keeps its own journal of the bytes it patched, each with the value it
 had before (netnode `$ rda patches`; `rda undo` reverts it with the
 bytes): IDA's list of patched bytes holds what its loader did too (a
 kernelcache's chained fixups: 700,000 bytes), and its originals are the
-file's, not what a patch replaced. Code under a patch is decoded again."""
+file's, not what a patch replaced. Code under a patch is decoded again;
+`before.py` has what that changes around it."""
 
 import json
 import re
@@ -14,31 +15,32 @@ import ida_auto
 import ida_bytes
 import ida_frame
 import ida_funcs
-import ida_hexrays
 import ida_ida
 import ida_idp
 import ida_lines
 import ida_loader
 import ida_nalt
 import ida_name
+import ida_regfinder
 import ida_segregs
 import ida_typeinf
 import ida_ua
 import ida_xref
 import idautils
 
-from . import ctx, err, fmt, hooks, ida, names, relocs, target
+from . import before, ctx, err, fmt, frames, hooks, ida, names, relocs, target
+from .before import NODE
 from .decomp import forget
-from .edit import comments_at, exact, peoples, point
+from .edit import exact, point
 from .registry import command
 from .search import parse_hex
 
 MAX = 1 << 16  # bytes one patch may write
-NODE = "$ rda patches"
 
 
 def _runs() -> dict[int, dict]:
-    """The journal: {start: {"was": hex, "now": hex}}."""
+    """The journal: {start: {"was": hex, "now": hex, "noted": before.py has
+    its notes, which one that 0.56 made lacks}}."""
     n = ida.node(NODE)
     if n is None:
         return {}
@@ -46,9 +48,7 @@ def _runs() -> dict[int, dict]:
 
 
 _BLOB = "J"
-_PLACED = re.compile(r"(var|arg)_[0-9A-F]+$")  # a stack variable IDA names by its place
 _LOST = "C"  # by address: a patch took an instruction away there, and left none
-_END = "E"  # by a function's start: where it ended before a patch moved that
 
 
 def runs() -> list[tuple[int, bytes, bytes]]:
@@ -59,31 +59,31 @@ def runs() -> list[tuple[int, bytes, bytes]]:
 def _record(ea: int, was: bytes, now: bytes) -> None:
     """Journal [ea, ea+len(now)): runs it overlaps or touches merge into
     one, each byte keeping the value it had before rda first patched it."""
-    lo, hi = ea, ea + len(now)
-    before = {ea + i: b for i, b in enumerate(was)}
-    kept = {}
-    for start, w, n in runs():
+    lo, hi, noted = ea, ea + len(now), True
+    first = {ea + i: b for i, b in enumerate(was)}
+    kept = _runs()
+    for start, w, _ in runs():
         if start <= hi and start + len(w) >= lo:
             for i, b in enumerate(w):
-                before[start + i] = b  # the first value wins: the original
+                first[start + i] = b  # the first value wins: the original
             lo, hi = min(lo, start), max(hi, start + len(w))
-        else:
-            kept[start] = (w, n)
-    kept[lo] = (bytes(before.get(a, ida_bytes.get_byte(a)) for a in range(lo, hi)), ida.read(lo, hi - lo) or b"")
+            noted = kept.pop(start).get("noted", False) and noted
+    was = bytes(first.get(a, ida_bytes.get_byte(a)) for a in range(lo, hi))
+    kept[lo] = _run(was, ida.read(lo, hi - lo) or b"", noted)
     _keep(kept)
 
 
-def _keep(found: dict[int, tuple[bytes, bytes]]) -> None:
+def _run(was: bytes, now: bytes, noted: bool) -> dict:
+    return {"was": was.hex(), "now": now.hex()} | ({"noted": True} if noted else {})
+
+
+def _keep(found: dict[int, dict]) -> None:
     """The journal: these runs."""
     n = ida.node(NODE, create=True)
     n.delblob(0, _BLOB)
     if found:
-        text = json.dumps({f"{ea:x}": {"was": w.hex(), "now": now.hex()} for ea, (w, now) in found.items()})
-        n.setblob(text.encode(), 0, _BLOB)
+        n.setblob(json.dumps({f"{ea:x}": d for ea, d in found.items()}).encode(), 0, _BLOB)
 
-
-KEEP = ida_bytes.DELIT_KEEPFUNC | ida_bytes.DELIT_NOTRUNC
-"""The function that starts or runs through bytes made undefined stays."""
 
 PAST = 64
 """How far past a patch code is decoded again, until it meets an
@@ -107,109 +107,83 @@ def _readable(ea: int, was: set[int]) -> bool:
     return ida_bytes.is_code(ida_bytes.get_flags(ea)) or _undefined(ea, was)
 
 
-class _Dropped(ida_idp.IDB_Hooks):
-    """The functions IDA drops meanwhile: {start: someone, or the file, said
-    something of it}."""
-
-    def __init__(self):
-        super().__init__()
-        self.starts = {}
-        self.moved = {}  # a function's start meanwhile (`_new_start`): its own
-        self.said = {}  # of those a patch goes over the start of
-
-    def deleting_func(self, pfn):
-        ea = pfn.start_ea
-        known = ida_bytes.has_name(ida_bytes.get_flags(ea)) or ida_nalt.is_userti(ea)
-        known = known or any(ida_funcs.get_func_cmt_ea(ea, rep) for rep in (False, True))
-        self.starts[self.moved.get(ea, ea)] = known
-        return 0
-
-    def make_again(self) -> None:
-        """Those that start in the patch, past its first instruction: what
-        runs on into one makes IDA drop it."""
-        for f in sorted(self.starts.keys() & self.said.keys()):
-            if ida.func_start(f) is None and ida_funcs.add_func(f):
-                self.said[f].again(f, True)
-        ida_auto.auto_wait()
-
-    def say(self, back: bool) -> None:
-        """Says which are gone. As a patch goes, one with nothing said of it
-        was the patch's own."""
-        gone = sorted(f for f, known in self.starts.items() if ida.func_start(f) != f and (known or not back))
-        if gone:
-            which = ", ".join(f"{names.loc(f)} ({fmt.addr(f)})" for f in gone)
-            ctx.note(
-                f"no function now, nor what was said of it: {which}; `rda undo` brings it back, `patch rm` doesn't"
-            )
-
-
-_dropped: list[_Dropped] = []  # the running patch's
-
-
-def _ends(ends: dict[int, int], back: bool) -> None:
-    """The functions of `ends`, where each ended before: IDA moves the end
-    as new code runs on into what is behind, and not back with the code. So
-    a patch notes it, and `patch rm` of the last one in the function sets it."""
-    n = ida.node(NODE, create=True)
-    for f, before in ends.items():
-        was, now = n.altval(f, _END), ida.func_end(f)
-        if now is None:
-            continue
-        if not back:
-            if now != before and not was:
-                n.altset(f, before, _END)
-        elif was and not any(f <= at < max(was, now) for at, _, _ in runs()):
-            if now != was:
-                ida_funcs.set_func_end(f, was)
-            n.altdel(f, _END)
-
-
-def _redo_code(ea: int, size: int, back: bool = False) -> None:
+def _redo_code(ea: int, size: int, back: bool = False, noted: bool = True) -> None:
     """Code under new bytes: decoded again, and the decompiler told. Its
     function stays, and what people wrote beside it. IDA's own analysis
     would stop at the first of several NOPs. `back`: the bytes are those
-    from before a patch."""
-    end, was, noted = ea + size, set(), []
+    from before a patch, one with notes or not (`noted`)."""
+    try:
+        _redo(ea, size, back, noted)
+    finally:
+        before.now[0] = None
+
+
+def _redo(ea: int, size: int, back: bool, noted: bool) -> None:
+    end, was = ea + size, set()
     h = ida_bytes.get_item_head(ea)
     while h > ea - 16 and _undefined(h, was) and _undefined(h - 1, was):
         h -= 1  # to the start of what a patch before left undefined
-    start = h
-    f, after = ida.func_start(ea), ida_bytes.get_item_end(end - 1)
-    stack, frame = _stack(f, after), _frame(f)[1] if f is not None else {}
-    far = _is_far(f)
-    ends = {g: ida.func_end(g) for g in (f, *ida.functions(ea, end), ida.func_start(after)) if g is not None}
-    dropped = _Dropped()
-    _dropped[:] = [dropped]
-    dropped.hook()
-    with hooks.analysis():
-        for g in list(ida.functions(ea + 1, end)):
-            dropped.said[g] = _Said(g)
+    f, after, seg = ida.func_start(ea), ida_bytes.get_item_end(end - 1), ida.seg(ea)
+    stack, frame = _stack(f, after), frames.variables(f) if f is not None else {}
+    near = {g for g in (f, *ida.functions(ea, end + 16), ida.func_start(after)) if g is not None}
+    patches = [(at, at + len(now)) for at, _, now in runs()]
+    in_c = {g: before.in_c(g) for g in near}
+    there = before.now[0] = before.Before(ea, end, near, patches, back, noted)
+    with there, hooks.analysis():
+        code = there.items(was) if back else []
+        start = h = min([h, *(at for at, stop in code if at < h < stop)])  # the instruction the patch cut
+        said = {g: _Said(g) for g in ida.functions(ea + 1, end)}
         while h < end:
-            h = _decode(h, end, was, noted, back) if _readable(h, was) else ida_bytes.get_item_end(h)
+            h = _decode(h, end, was, back) if _readable(h, was) else ida_bytes.get_item_end(h)
+        code = [(at, stop) for at, stop in code if not start <= at < h]
+        for at, stop in code:
+            _decode(at, stop, was, back)
+        if back:
+            there.make_functions()
+        for at, stop in ((start, max(h, end)), *code):  # what goes on to it, and what is behind
+            for i in (ida_bytes.prev_head(at, seg.start_ea), ida_bytes.next_head(stop - 1, seg.end_ea)):
+                if i != ida.BADADDR and ida_bytes.is_code(ida_bytes.get_flags(i)):
+                    ida_auto.plan_range(i, i + 1)
+        ida_regfinder.invalidate_regfinder_cache()  # it has what registers hold from the code before
         ida_auto.auto_wait()
-        dropped.make_again()
+        if back:
+            there.flow()
+        for g in near:
+            if ida.func_start(g) == g:  # else Hex-Rays may take a register saved at its start for a variable
+                ida_idp._processor_t.analyze_prolog(g)
+        for g in sorted(there.dropped & said.keys()):  # what runs on into one makes IDA drop it
+            if ida.func_start(g) is None and ida_funcs.add_func(g):
+                said[g].again(g, True)
+        ida_auto.auto_wait()
         now = _stack(f, after)
         if now != stack and None not in (stack, now):
-            _new_frame(f, frame, now - stack)
-        if f is not None and ida.func_start(f) == f:
-            _right_frame(f, frame, far)
-        if f is not None and _guessed(f):  # from the code before
-            ida_nalt.del_tinfo(f)
-        _ends(ends, back)
-    dropped.unhook()
-    dropped.say(back)
-    for b, kind, text in noted:
-        ida_bytes.set_cmt(b, text, kind == "repeatable")
+            frames.moved(f, frame, now - stack)
+        if f is not None and before.guessed(f):  # from the code before
+            before.by_name(f)
+        right = there.functions_again() if back else set()
+        if back:
+            there.by_hexrays()
+        there.shown(h)
+        ida_auto.auto_wait()
+        if f is not None and ida.func_start(f) == f and f not in right:  # last: any analysis may call it far again
+            _right_frame(f, frame, there.facts)
+        for g, what in in_c.items():  # Hex-Rays forgets the names of variables that leave the frame meanwhile
+            if ida.func_start(g) == g:
+                before.say_in_c(g, what)
+        there.whose()
+    there.comments()
+    there.note()
+    there.say()
     _say_lost(start, h, was)
     forget()
 
 
-def _decode(at: int, end: int, was: set[int], noted: list, back: bool) -> int:
+def _decode(at: int, end: int, was: set[int], back: bool) -> int:
     """The code at `at`, instruction by instruction, up to `end` and the
     next one that is there already, or to data; where it stopped. Past
     `end`, a patch's only while it runs on: what a jump leaves of an
     instruction would take the next function's code for its own. `was` gets
-    the bytes that were code, `noted` people's comments on them."""
+    the bytes that were code."""
     insn, h = ida_ua.insn_t(), at
     while _readable(h, was) and (h < end or h < end + PAST and _undefined(h, was) and (back or _runs_to(h))):
         n = max(ida_ua.decode_insn(insn, h), 0)
@@ -219,35 +193,41 @@ def _decode(at: int, end: int, was: set[int], noted: list, back: bool) -> int:
             if ida_bytes.is_code(ida_bytes.get_flags(old)):
                 was.update(range(old, stop))
             old = stop
-        if found := [c for b in range(h, old) for c in comments_at(b)]:
-            noted += peoples(found)
         if n:
             _split(insn)
         if ida.func_start(h) == h and n not in (0, ida_bytes.get_item_end(h) - h):
             _new_start(h, old)
         else:
-            ida_bytes.del_items(h, KEEP, old - h)
+            if ida.func_start(h) == h and not n:  # IDA would, as soon as someone looks at it
+                ida_funcs.del_func(h)
+            before.undefine(h, old - h)
         h += ida_ua.create_insn(h) or 1
     ida_auto.plan_range(at, h)
     return h
 
 
 def _split(insn: ida_ua.insn_t) -> None:
-    """The instruction that `insn` jumps into the middle of (`ADRL` is two)
-    is read again as two. IDA would do so too, and drop the function that
-    starts with it, with all people said of it."""
+    """The two instructions that IDA shows as one (`ADRL`, `RET.EQ`) are two again
+    where `insn` jumps to the second. IDA would do so too, and drop the
+    function that starts with them, with all people said of it. It leaves
+    one that really is one, whatever jumps into its middle."""
+    first = ida_ua.insn_t()
     for op in insn.ops:
         if op.type not in (ida_ua.o_near, ida_ua.o_far) or not ida_bytes.is_tail(ida_bytes.get_flags(op.addr)):
             continue
         head = ida_bytes.get_item_head(op.addr)
         if not ida_bytes.is_code(ida_bytes.get_flags(head)):
             continue
+        size = ida_ua.decode_insn(first, head)
+        if not first.is_macro() and not (ida_idp.ph_get_id() == ida_idp.PLFM_ARM and size > 4):
+            continue
         after = ida_bytes.get_item_end(head)
         frm = insn.ea if ida_bytes.is_code(ida_bytes.get_flags(insn.ea)) else after
+        before.now[0].see(head)
         if ida.func_start(head) == head:
             _new_start(head, after, (frm, op.addr))
         else:
-            ida_bytes.del_items(head, KEEP, after - head)
+            before.undefine(head, after - head)
             _two(head, (frm, op.addr))
 
 
@@ -290,56 +270,21 @@ def _stack(f: int | None, ea: int) -> int | None:
     return ida_frame.get_func_spd(f, ea)
 
 
-def _is_far(f: int | None) -> bool:
-    """The function at `f` returns to another code segment, by its flags."""
-    return f is not None and ida.func_start(f) == f and bool(ida_funcs.get_func_flags(f) & ida_funcs.FUNC_FAR)
-
-
-def _guessed(f: int) -> bool:
-    """The function at `f` has the prototype the decompiler gave it."""
-    return bool(ida_nalt.get_aflags(f) & ida_nalt.AFL_HR_GUESSED_FUNC) and not ida_nalt.is_userti(f)
-
-
-def _frame(f: int) -> tuple[ida_typeinf.tinfo_t, dict[int, tuple[int, str]]]:
-    """The frame of the function at `f`, and its variables: {where from the
-    return address: (index, name)}."""
-    t, d = ida_typeinf.tinfo_t(), ida_typeinf.udt_type_data_t()
-    if not ida_frame.get_func_frame_ea(t, f) or not t.get_udt_details(d):
-        return t, {}
-    base = ida_frame.frame_off_retaddr_ea(f)
-    special = ida_frame.is_special_frame_member
-    return t, {m.offset // 8 - base: (i, m.name) for i, m in enumerate(d) if not special(t.get_udm_tid(i))}
-
-
-def _new_frame(f: int, old: dict[int, tuple[int, str]], moved: int) -> None:
-    """The frame of the function at `f` made anew, where a patch left the
-    stack `moved` bytes from where it was: IDA names no variable again in one
-    it emptied. A name of the frame before (`old`) that IDA doesn't find by
-    itself goes where it was."""
-    ida_frame.del_frame_ea(f)
-    ida_funcs.reanalyze_function_ea(f)
-    ida_auto.auto_wait()
-    t, new = _frame(f)
-    there = {name for _, name in new.values()}
-    for at, (_, name) in old.items():
-        if name in there or _PLACED.match(name):
-            continue
-        for i, given in (new[x] for x in (at + moved, at) if x in new):
-            if _PLACED.match(given):
-                t.rename_udm(i, name)
-                break
-
-
-def _right_frame(f: int, old: dict[int, tuple[int, str]], far: bool) -> None:
-    """The function at `f` far only if it was: IDA may call it so as its
-    start moves, and its frame has another return address then, or there is
-    nothing in it. Hex-Rays gives no C with such a frame."""
-    if _is_far(f) != far:
-        ida_funcs.set_func_flag(f, ida_funcs.FUNC_FAR, far)
-        _new_frame(f, old, 0)
-        ida_funcs.set_func_flag(f, ida_funcs.FUNC_FAR, far)  # the analysis may say it again
-    if not ida_frame.get_func_frame_ea(ida_typeinf.tinfo_t(), f):
-        ida_frame.del_frame_ea(f)
+def _right_frame(f: int, old: dict[int, frames.Variable], was: dict) -> None:
+    """The function at `f` far only if it was (by its facts, `was`), or has a
+    far return now: IDA may call it so as its start moves. The return
+    address in its frame is as long as that says: Hex-Rays gives no C with
+    another."""
+    far, sizes = ida_funcs.FUNC_FAR, was[before.FRAME, f]
+    if sizes is None:
+        return
+    if (ida_funcs.get_func_flags(f) ^ was[before.FLAGS, f]) & far:
+        frames.make(f, sizes, was[before.FLAGS, f])
+        frames.named(f, old)
+    if frames.return_size(f) not in (0, ida_frame.get_frame_retsize_ea(f)):
+        frames.make(f, sizes, ida_funcs.get_func_flags(f))
+        frames.named(f, old)
+    frames.not_empty(f)
 
 
 class _Said:
@@ -350,27 +295,23 @@ class _Said:
 
     def __init__(self, f: int):
         self.type = ida_typeinf.tinfo_t()
-        self.typed = not _guessed(f) and ida_nalt.get_tinfo(self.type, f)
-        self.sure = ida_typeinf.TINFO_DEFINITE if ida_nalt.is_userti(f) else ida_typeinf.TINFO_GUESSED
+        self.guessed = before.guessed(f)
+        self.typed = not self.guessed and ida_nalt.get_tinfo(self.type, f)
+        self.whose = ida_nalt.get_aflags(f) & before.TYPED
         self.comments = {rep: c for rep in (False, True) if (c := ida_funcs.get_func_cmt_ea(f, rep))}
-        self.in_c = []
-        if not ida_hexrays.init_hexrays_plugin():
-            return
-        lvars = ida_hexrays.lvar_uservec_t()
-        if ida_hexrays.restore_user_lvar_settings(lvars, f):
-            self.in_c.append((ida_hexrays.save_user_lvar_settings, lvars))
-        for what in ("cmts", "numforms", "iflags", "unions", "labels"):
-            if (said := getattr(ida_hexrays, f"restore_user_{what}")(f)) is not None:
-                self.in_c.append((getattr(ida_hexrays, f"save_user_{what}"), said))
+        self.in_c = before.in_c(f)
 
     def again(self, f: int, new: bool) -> None:
         """Said of the function at `f`; `new`: it was dropped, and made."""
-        if new and self.typed:
-            ida_typeinf.apply_tinfo(f, self.type, self.sure)
+        if self.typed:
+            before.give_type(f, self.type, self.whose)
+        elif new or self.guessed:
+            before.by_name(f)
+        else:
+            ida_nalt.del_tinfo(f)
         for rep, c in self.comments.items() if new else ():
             ida_funcs.set_func_cmt_ea(f, c, rep)
-        for save, what in self.in_c:
-            save(f, what)
+        before.say_in_c(f, self.in_c)
 
 
 def _new_start(start: int, after: int, jump: tuple[int, int] | None = None) -> None:
@@ -380,15 +321,11 @@ def _new_start(start: int, after: int, jump: tuple[int, int] | None = None) -> N
     One that has no more than this, or that IDA drops as it has no more
     left, is made again. `jump`: one that makes two of it (`_two`)."""
     end = max(ida.func_end(start) or after, after)
-    named = [
-        (ea, ida_name.get_name(ea), ida_name.is_public_name(ea))
-        for ea in (start, after)
-        if ida_bytes.has_name(ida_bytes.get_flags(ea))
-    ]
-    said = _Said(start)
+    named = [_name(ea) for ea in (start, after) if ida_bytes.has_name(ida_bytes.get_flags(ea))]
+    said, typed = _Said(start), ida_nalt.get_tinfo(ida_typeinf.tinfo_t(), after)
     more = ida.func_start(after) == start  # else `after` may be the next function's
     if more:
-        _dropped[0].moved[after] = start
+        before.now[0].moved[after] = start
         ida_funcs.set_func_start(start, after)
     ida_bytes.del_items(start, ida_bytes.DELIT_SIMPLE, after - start)
     if jump is not None:
@@ -400,13 +337,21 @@ def _new_start(start: int, after: int, jump: tuple[int, int] | None = None) -> N
     gone = ida.func_start(start) != start
     if gone:
         ida_funcs.add_func(start, end)
-    said.again(start, gone)
-    if any((ida_name.get_name(ea), ida_name.is_public_name(ea)) != (name, public) for ea, name, public in named):
+    if any(_name(was[0]) != was for was in named):
         for ea in (start, after):
             ida_name.set_name(ea, "", ida_name.SN_NOWARN)
-        for ea, name, public in named:
-            flags = ida_name.SN_NOWARN | ida_name.SN_NOCHECK
+        for ea, name, public, auto in named:
+            flags = ida_name.SN_NOWARN | ida_name.SN_NOCHECK | (ida_name.SN_AUTO if auto else 0)
             ida_name.set_name(ea, name, flags | (ida_name.SN_PUBLIC if public else 0))
+    said.again(start, gone)  # last: IDA has a prototype of its own for `main`, wherever that name goes
+    if not typed:
+        ida_nalt.del_tinfo(after)
+
+
+def _name(ea: int) -> tuple[int, str, bool, bool]:
+    """Where, the name there, whether it is public, whether it is IDA's own."""
+    auto = ida_bytes.has_auto_name(ida_bytes.get_flags(ea))
+    return ea, ida_name.get_name(ea), ida_name.is_public_name(ea), auto
 
 
 def _file_offset(ea: int) -> int:
@@ -625,12 +570,13 @@ def patch_rm(args: dict) -> dict:
             ida_bytes.revert_byte(a)  # IDA's own value: no patch left
         else:
             ida_bytes.patch_byte(a, b)  # what IDA's loader put there
-    kept = {a: (w, p) for a, w, p in runs() if a != start}
+    kept = _runs()
+    noted = kept.pop(start).get("noted", False)
     for s, e in ((start, lo), (hi, end)):  # what stays patched
         if s < e:
-            kept[s] = (was[s - start : e - start], now[s - start : e - start])
+            kept[s] = _run(was[s - start : e - start], now[s - start : e - start], noted)
     _keep(kept)
-    _redo_code(lo, hi - lo, back=True)
+    _redo_code(lo, hi - lo, back=True, noted=noted)
     return {"data": {"address": fmt.addr(lo), "loc": names.loc(lo), "reverted": hi - lo}}
 
 
