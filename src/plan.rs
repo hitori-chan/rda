@@ -497,7 +497,8 @@ impl Plan {
 /// goes to IDA. An empty alternative (`a|`) would match every row: an error.
 fn pattern_expr(p: &str, field: &str) -> Result<Option<Filter>> {
     if is_regex(p) {
-        if p.split('|').any(str::is_empty) || p.contains("(|") || p.contains("|)") {
+        let bare = p.replace(r"\\", "_").replace(r"\|", "_"); // `\|` is the character
+        if bare.split('|').any(str::is_empty) || bare.contains("(|") || bare.contains("|)") {
             return Err(crate::error::Error::Usage(format!(
                 "PATTERN {p:?}: an empty alternative matches every {field}; drop the extra |"
             )));
@@ -667,6 +668,9 @@ mod tests {
         for p in ["'a|'", "'|a'", "'a||b'", "'(a|)'"] {
             let e = Plan::build(&opts(p), Some(1000), Some("name")).unwrap_err();
             assert!(e.to_string().contains("an empty alternative"), "{p}: {e}");
+        }
+        for p in [r"'a\|'", r"'\|'", r"'a\||b'"] {
+            Plan::build(&opts(p), Some(1000), Some("value")).unwrap(); // the character
         }
     }
 
