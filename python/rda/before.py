@@ -163,6 +163,11 @@ _later = _Notes("L", "M", "Q")  # by function: `_Later`
 # -- the facts ----------------------------------------------------------------
 
 
+def _within(ea: int) -> bool:
+    """Before all patches `ea` was in the middle of an item, one of those noted."""
+    return any((start := notes.inside(ea)) is not None and start < ea for notes in (_notes, _later))
+
+
 def item(ea: int, end: int) -> list[int]:
     """What is at `ea`; where there is nothing, as far as that goes, up to
     `end`."""
@@ -310,6 +315,7 @@ def _comes_back(f: int, others: set[int]) -> bool | None:
         return g in others or returns(g)
 
     insn, seen, todo, unknown = ida_ua.insn_t(), set(), [f], False
+    arm = ida_idp.ph_get_id() == ida_idp.PLFM_ARM  # IDA has CF_STOP for no instruction of its
     while todo:
         ea = todo.pop()
         if ea in seen:
@@ -318,7 +324,7 @@ def _comes_back(f: int, others: set[int]) -> bool | None:
         if len(seen) > 20000 or not ida_bytes.is_code(ida_bytes.get_flags(ea)) or not ida_ua.decode_insn(insn, ea):
             unknown = True
             continue
-        size, features = insn.size, insn.get_canon_feature()
+        after, features = ea + insn.size, insn.get_canon_feature()
         if ida_idp.is_ret_insn(insn):
             return True
         called, jumps = [], []
@@ -336,11 +342,28 @@ def _comes_back(f: int, others: set[int]) -> bool | None:
                 todo.append(to)
             else:
                 unknown = True
-        if features & ida_idp.CF_STOP:
-            unknown |= bool(features & ida_idp.CF_JUMP) and not jumps
-        elif all(goes_on(g) for to in called if (g := ida.func_start(to)) is not None):
-            todo.append(ea + size)
+        if called:
+            if (
+                arm
+                and insn.segpref != _ALWAYS
+                or all(goes_on(g) for to in called if (g := ida.func_start(to)) is not None)
+            ):
+                todo.append(after)
+        elif ida_bytes.is_flow(ida_bytes.get_flags(after)):
+            todo.append(after)
+        elif not jumps:
+            stops = insn.itype in _TRAPS if arm else features & ida_idp.CF_STOP
+            unknown |= bool(features & ida_idp.CF_JUMP) or not stops
     return None if unknown else False
+
+
+class _All(set):
+    def __contains__(self, _):
+        return True
+
+
+_ALWAYS = 14  # ARM's condition of an instruction that has none, where IDA has x86's segment
+_TRAPS = (ida_allins.ARM_brk, ida_allins.ARM_bkpt, ida_allins.ARM_udf, ida_allins.ARM_und, ida_allins.ARM_hlt)
 
 
 def far_no_more(functions: set[int]) -> None:
@@ -456,6 +479,23 @@ def undefine(ea: int, size: int) -> None:
             give_type(b, t, of)
 
 
+def _first(seen: list[tuple[int, int]], ea: int, end: int) -> list[tuple[int, int]]:
+    """The parts of [ea, end) that are in none of `seen`, sorted; now they
+    are."""
+    i = bisect.bisect_right(seen, (ea, ida.BADADDR))
+    i -= bool(i and seen[i - 1][1] > ea)
+    parts, at, j = [], ea, i
+    while j < len(seen) and seen[j][0] < end:
+        if at < seen[j][0]:
+            parts.append((at, seen[j][0]))
+        at, j = max(at, seen[j][1]), j + 1
+    if at < end:
+        parts.append((at, end))
+    if parts:
+        seen[i:j] = sorted((*seen[i:j], *parts))
+    return parts
+
+
 # -- one patch made, or taken back --------------------------------------------
 
 
@@ -491,6 +531,7 @@ class Before(ida_idp.IDB_Hooks):
             self.taken |= _notes.of[patch]
         self.still = {key: _still(key, note, value(key, note[0])) for key, note in self.taken.items()}
         self.given: set[Key] = set()  # of `BY_HEXRAYS`, back as before the patch
+        self.kept: set[Key] = set()  # of `RETURNS`, not back
 
     # what IDA does
 
@@ -512,18 +553,7 @@ class Before(ida_idp.IDB_Hooks):
             for key in ((kind, start) for kind in OF_ITEMS):
                 if (note := _notes.get(key)) is not None:
                     self.facts.setdefault(key, value(key, note[0]))
-        i = bisect.bisect_right(self.seen, (ea, ida.BADADDR))
-        i -= bool(i and self.seen[i - 1][1] > ea)
-        parts, at, j = [], ea, i
-        while j < len(self.seen) and self.seen[j][0] < end:
-            if at < self.seen[j][0]:
-                parts.append((at, self.seen[j][0]))
-            at, j = max(at, self.seen[j][1]), j + 1
-        if at < end:
-            parts.append((at, end))
-        if parts:
-            self.seen[i:j] = sorted((*self.seen[i:j], *parts))
-        return parts
+        return _first(self.seen, ea, end)
 
     def see(self, ea: int) -> None:
         """The item at `ea` is about to go."""
@@ -702,7 +732,8 @@ class Before(ida_idp.IDB_Hooks):
         holds, which it has from the code above."""
         again = {ea for (kind, ea), note in self.taken.items() if kind == RETURNS and self.still[kind, ea] and note[0]}
         while kept := {f for f in again if ida.func_start(f) == f and _comes_back(f, again) is False}:
-            again -= kept  # by what someone said since of one it calls
+            again -= kept  # by what someone said since of one it calls, or by another patch
+            self.kept |= {(RETURNS, f) for f in kept}
         for (kind, ea), (before, since, *_) in self.taken.items():
             if not self.still[kind, ea]:
                 continue
@@ -722,8 +753,14 @@ class Before(ida_idp.IDB_Hooks):
             ida_auto.plan_range(*part)
         ida_auto.auto_wait()
         for f in self.near:
-            if ida.func_start(f) == f and returns(f) and _said_not_to(f):  # IDA saw the code that does
+            if ida.func_start(f) != f or not returns(f):
+                continue
+            if _said_not_to(f):  # IDA saw the code that does
                 ida_funcs.set_func_flag(f, ida_funcs.FUNC_NORET, True)
+            elif not ida_nalt.is_userti(f) and _comes_back(f, set()) is False and _comes_back(f, _All()) is not False:
+                ida_funcs.set_func_flag(f, ida_funcs.FUNC_NORET, True)  # by what was said since of one it calls
+                _type_returns(f, False)
+                ida_auto.reanalyze_callers(f, True)
 
     def _free(self, f: int) -> bool:
         """No patch is in the function at `f`, or at it, any more."""
@@ -753,12 +790,11 @@ class Before(ida_idp.IDB_Hooks):
             if ida.func_start(f) != f:
                 ida_funcs.add_func(f, end)
             elif (cut := ida.func_end(f)) < end:
-                if not ida_bytes.is_code(ida_bytes.get_flags(cut)) and all(
-                    ida.func_start(h) is None for h in ida.heads(cut, end)
-                ):
-                    undefine(cut, end - cut)  # IDA made data of what it cut off
-                    ida_auto.auto_make_code(cut)
-                    ida_auto.auto_wait()
+                for kind, ea in sorted(self.taken):  # IDA undoes code after a call that doesn't return, but in one
+                    if kind == ITEM and cut <= ea < end and self.taken[kind, ea][0][1] == CODE:
+                        if ida_bytes.is_unknown(ida_bytes.get_flags(ea)):
+                            ida_ua.create_insn(ea)
+                _tails(f, [[*c] for c in ida.chunks(f)[1:] if not cut <= c[0] < end])  # what a jump there gave it
                 ida_funcs.set_func_end(f, end)
             if ida.func_start(f) == f:
                 self._function(f)
@@ -786,7 +822,7 @@ class Before(ida_idp.IDB_Hooks):
         if not all(self._free(f) for f in self.near):
             return
         for (kind, f), (before, *_) in self.taken.items():
-            if kind in BY_HEXRAYS and self.still[kind, f]:
+            if kind in BY_HEXRAYS and self.still[kind, f] and (kind, f) not in self.kept:
                 self.given.add((kind, f))
                 if kind == GUESS and ida.func_start(f) == f and _guess(f) != before:
                     _give_guess(f, before)
@@ -849,7 +885,7 @@ class Before(ida_idp.IDB_Hooks):
 
     def say(self) -> None:
         """Says which functions are gone."""
-        gone = [f for f in sorted(self.dropped) if ida.func_start(f) != f and self.facts.get((END, f)) is not None]
+        gone = [f for f in sorted(self.dropped) if ida.func_start(f) != f and self.wanted((END, f)) is not None]
         if gone:
             which = ", ".join(f"{names.loc(f)} ({fmt.addr(f)})" for f in gone)
             how = (
@@ -908,19 +944,18 @@ class Before(ida_idp.IDB_Hooks):
 
     def _patchs(self, key: Key) -> bool:
         """This, that no note is of, is of what a patch left there."""
-        start = _notes.inside(key[1]) if key[0] in OF_ITEMS else None
-        return start is not None and start < key[1]
+        return key[0] in OF_ITEMS and _within(key[1])
 
 
 class _Undone(ida_idp.IDP_Hooks):
     """What IDA undoes far from the patch, before it is gone."""
 
-    def __init__(self, before: Before):
+    def __init__(self, whose: "Before | _Later"):
         super().__init__()
-        self.before = before
+        self.whose = whose
 
     def ev_undefine(self, ea):
-        self.before.see(ea)
+        self.whose.see(ea)
         return 0
 
 
@@ -1027,6 +1062,21 @@ class _Later(ida_idp.IDB_Hooks):
         super().__init__()
         self.facts: dict[Key, object] = {}
         self.frames: dict[int, dict[int, frames.Variable | None]] = {}  # {function: {where: the variable}}
+        self.seen: list[tuple[int, int]] = []  # what was undone or made: [start, end)
+        self.undone = _Undone(self)
+
+    def see(self, ea: int) -> None:
+        """The item at `ea` is about to go."""
+        end = ea + ida_bytes.get_item_size(ea)
+        if (parts := _first(self.seen, ea, end)) and parts[0][0] == ea:  # else one that was made meanwhile
+            self.facts.setdefault((ITEM, ea), item(ea, end))
+
+    def make_code(self, insn):
+        return self.make_data(insn.ea, 0, 0, insn.size)
+
+    def make_data(self, ea, flags, tid, size):
+        _first(self.seen, ea, ea + size)
+        return 0
 
     def _variable(self, f: int, at: int, was: frames.Variable | None) -> int:
         self.frames.setdefault(f, {}).setdefault(at // 8 - ida_frame.frame_off_retaddr_ea(f), was)
@@ -1084,15 +1134,18 @@ def later(command: bool = False):
     _watch[:] = _watch or [_Later()]
     _watch[0].facts.clear()
     _watch[0].frames.clear()
+    _watch[0].seen.clear()
     _watch[0].hook()
+    _watch[0].undone.hook()
     _noting[0] = True
     try:
         yield
     finally:
         _noting[0] = False
         _watch[0].unhook()
+        _watch[0].undone.unhook()
         if command:
-            _watch[0].facts = {key: v for key, v in _watch[0].facts.items() if key[0] in (RETURNS, END)}
+            _watch[0].facts = {key: v for key, v in _watch[0].facts.items() if key[0] in (RETURNS, END, ITEM)}
             _watch[0].frames.clear()
         if _watch[0].facts or _watch[0].frames:
             _note_later(_watch[0].facts, _watch[0].frames, patches)
@@ -1114,32 +1167,48 @@ def _note_later(facts: dict[Key, object], stacks: dict, patches: list[int]) -> N
     cut = {f: (now, end) for f, (now, end) in cut.items() if now is not None and now < end}
     patched = {g for at in patches for g in ida.holders(at)}
     patched |= {f for f, (now, end) in cut.items() if any(now <= at < end for at in patches)}
+    for f, (before, since, *_) in ((f, _later.get((kind, f))) for kind, f in _later.at if kind == END):
+        if f not in cut and before is not None and since == ida.func_end(f):
+            cut[f] = since, before
     noted = {kind: {g for notes in (_notes, _later) for k, g in notes.at if k == kind} for kind in BY_HEXRAYS}
-    items: dict[int, dict[Key, object]] = {}
-    ends: dict[int, Note] = {}  # which functions return
     new = {_notes: {}, _later: {}}
-    for key, before in facts.items():
-        (kind, ea), since = key, value(key, None)
-        if since == before or (f := ida.func_start(ea)) is None or kind == RETURNS and _said_not_to(f):
-            continue
-        if notes := next((notes for notes in (_notes, _later) if key in notes.at), None):
-            had, at = notes.get(key), notes.at[key]
-            if had[1] == before:
-                new[notes].setdefault(at, dict(notes.of[at]))[key] = [had[0], since, had[2]]
-        elif kind == END:
-            made = before is None and patched & {ida.func_start(x.frm) for x in ida.refs_to(f)}
-            if made or f in cut and f in patched:
-                new[_later].setdefault(f, dict(_later.of.get(f, {})))[key] = [before, since, 0]
-        elif kind == RETURNS:
-            ends[f] = [before, since, 0]
-        elif kind in OF_ITEMS:
-            items.setdefault(f, {})[key] = [before, since, 0]
+    ends = {f: [before, value((kind, f), None), 0] for (kind, f), before in facts.items() if kind == RETURNS}
+    ends = {f: note for f, note in ends.items() if f not in noted[RETURNS] and note[0] != note[1]}
     why = [g for g in patched | noted[RETURNS] if not _said_not_to(g)]
     for g in why:  # why one that calls it returns, or doesn't, as it does; and that one of the next
         for f in ({ida.func_start(x.frm) for x in ida.refs_to(g)} | {g}) & ends.keys():
-            if f in patched or f != g and returns(f) == returns(g):
+            if not _said_not_to(f) and (f in patched or f != g and returns(f) == returns(g)):
                 new[_later].setdefault(f, dict(_later.of.get(f, {})))[RETURNS, f] = ends.pop(f)
                 why.append(f)
+    stops = {g for g in why if not returns(g)}
+    short = {f: part for f, part in cut.items() if f in patched or _calls(f) & stops}
+
+    def cut_off(ea: int) -> int | None:
+        """The function that this was of, till a patch had it end before."""
+        return next((f for f, (now, end) in short.items() if now <= ea < end), None)
+
+    def undone_in(ea: int) -> int | None:
+        f = cut_off(ea)
+        return f if f is not None else next((g for g in ida.holders(ea) if g in patched), None)
+
+    items: dict[int, dict[Key, object]] = {}
+    for key, before in facts.items():
+        (kind, ea), since = key, value(key, before)
+        f = undone_in(ea) if kind == ITEM else ida.func_start(ea)
+        if since == before or f is None or kind == ITEM and _within(ea):
+            continue
+        if notes := next((notes for notes in (_notes, _later) if key in notes.at), None):
+            had, at = notes.get(key), notes.at[key]
+            if had[1] == before and not (kind == RETURNS and _said_not_to(f)):
+                new[notes].setdefault(at, dict(notes.of[at]))[key] = [had[0], since, had[2]]
+        elif kind == END:
+            made = before is None and patched & {ida.func_start(x.frm) for x in ida.refs_to(f)}
+            if made or f in short or before is None and cut_off(f) is not None:
+                new[_later].setdefault(f, dict(_later.of.get(f, {})))[key] = [before, since, 0]
+        elif kind == ITEM:
+            new[_later].setdefault(f, dict(_later.of.get(f, {})))[key] = [before, since, 0]
+        elif kind in OF_ITEMS:
+            items.setdefault(f, {})[key] = [before, since, 0]
     changed = patched | noted[GUESS] | set(why)
     for f, found in items.items():
         if f in patched or _calls(f) & changed:

@@ -979,6 +979,67 @@ fn callers_go_on_again_once_a_patch_is_gone() {
     assert_eq!(typed(&["0x40137c", "0x40137d"]), without);
 }
 
+/// `__noreturn` said of a function while a patch is in one that calls it, or
+/// in one that calls that: once the patch is gone, what returns and what is
+/// code is as without it, and no function ends before its code does. In each
+/// copy another instruction is patched, in every other one a second too.
+#[test]
+fn not_to_return_said_beside_a_patch() {
+    const STATE: &str = "import idautils as u, ida_bytes as b, ida_funcs as F, idc
+for f in u.Functions():
+    name = idc.get_func_name(f)
+    if not name.startswith('sub_'):  # of code that nothing gets to
+        print(name, F.get_func_flags(f) & 1)
+for h in u.Heads():
+    if b.is_code(b.get_flags(h)):
+        print(hex(h), b.get_item_size(h))";
+    const COPIES: usize = 20;
+    let files = ["aarch64", "armv7a", "i386", "x86_64"].map(|t| format!("noret_{t}.o"));
+    let e = Env::new(&files.each_ref().map(String::as_str));
+    std::fs::write(e.work().join("state.py"), STATE).unwrap();
+    let functions = |k: usize| format!(" twice{k} tail{k} some{k} user{k}");
+    for file in &files {
+        std::fs::copy(e.work().join(file), e.work().join("alone.o")).unwrap();
+        e.obj(&format!("open {file}"));
+        e.obj("open alone.o --fresh");
+        let place = |k: usize, step: usize| {
+            let f = ["twice", "tail", "some", "user"][(k + step) % 4];
+            let code = e.rows(&format!("-d {file} dis {f}{k} -o jsonl"));
+            code[(k / 4 * 2 + step) % code.len()]["address"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let (mut patched, mut alone) = (String::new(), String::new());
+        for k in 0..COPIES {
+            let at: Vec<_> = (0..=k % 2).map(|step| place(k, step)).collect();
+            let said = format!("type apply stop{k} 'void __noreturn f(int n)'\n");
+            let looked = format!("dec{}\n", functions(k)).repeat(k / 2 % 2);
+            for a in &at {
+                patched += &format!("patch nop {a}\n");
+            }
+            patched += &format!("{looked}{said}{looked}");
+            for a in &at {
+                patched += &format!("patch rm {a}\n");
+            }
+            alone += &format!("{looked}{said}{looked}");
+        }
+        let every: String = (0..COPIES).map(functions).collect();
+        let state = |of: &str, lines: &str| {
+            let r = e.input(&format!("-d {of} batch"), lines);
+            assert_eq!(r.code, 0, "{of}: {}", r.err);
+            let c = e.ok(&format!("-d {of} dec {every}"));
+            assert!(!c.contains("JUMPOUT"), "{of}: {c}");
+            e.ok(&format!("-d {of} py -F state.py"))
+        };
+        let (with, without) = (state(file, &patched), state("alone.o", &alone));
+        let with: std::collections::HashSet<_> = with.lines().collect();
+        let wrong: Vec<_> = without.lines().filter(|l| !with.contains(l)).collect();
+        assert!(wrong.is_empty(), "{file}: {wrong:#?}");
+        e.ok("-d alone.o close --no-save");
+    }
+}
+
 #[test]
 fn a_far_return_is_gone_with_its_patch() {
     // `retf`: IDA calls the function far, and the one that jumps there
