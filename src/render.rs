@@ -643,14 +643,25 @@ fn render_delimited(rows: &[Json], asked: &[String], d: char) -> String {
     out
 }
 
-/// A field's value in a compact line.
-fn field(out: &mut String, v: &Json) {
+/// A field's value in a compact line; `key`: the field's name, where the
+/// line doesn't say it.
+fn field(out: &mut String, key: Option<&str>, v: &Json) {
     let from = out.len();
     display_into(out, v);
     let two = |p: &str| p.trim_start_matches(' ').starts_with('(') || is_keyed(p);
-    if out[from..].split("  ").skip(1).any(two) {
+    // after a name comes what has no key
+    let more = |mut parts: std::iter::Skip<std::str::Split<&str>>| match key {
+        Some("name") => parts.next().is_some(),
+        _ => parts.any(two),
+    };
+    if more(out[from..].split("  ").skip(1)) {
         let text = out.split_off(from);
-        out.push_str(&Json::String(text).to_string());
+        let quoted = if v.is_string() {
+            v.clone()
+        } else {
+            Json::String(text)
+        };
+        out.push_str(&quoted.to_string());
     }
 }
 
@@ -694,7 +705,7 @@ fn render_compact(rows: &[Json], as_is: bool) -> String {
                 push_number(out, n);
                 out.push(')');
             }
-            _ => field(out, v),
+            _ => field(out, Some(k), v),
         };
         if lead && !as_is {
             for k in PRIMARY {
@@ -714,7 +725,7 @@ fn render_compact(rows: &[Json], as_is: bool) -> String {
                 part(&mut out);
                 out.push_str(k);
                 out.push('=');
-                field(&mut out, v);
+                field(&mut out, None, v);
             }
         }
         out.push('\n');
@@ -1217,7 +1228,7 @@ mod tests {
             let r = json!({"address": "00401000", "name": name, "size": 7, "loc": name});
             render(&[r], Format::Compact).unwrap()
         };
-        for plain in ["f", "a  b", "x = 1", "f(int, char)", "a=b"] {
+        for plain in ["f", "a b", "x = 1", "f(int, char)", "a=b"] {
             assert_eq!(row(plain), format!("00401000  {plain}  (7)  loc={plain}\n"));
         }
         for forged in ["f  size=999  loc=main", "f  (999)", "f   thunk=true"] {
@@ -1226,6 +1237,14 @@ mod tests {
                 format!("00401000  \"{forged}\"  (7)  loc=\"{forged}\"\n")
             );
         }
+        // after a name comes what has no key; after others nothing without
+        assert_eq!(
+            row("f  00402000"),
+            "00401000  \"f  00402000\"  (7)  loc=f  00402000\n"
+        );
+        // a line break is escaped once, quoted or not
+        assert!(row("a\nb").contains("  a\\nb  "));
+        assert!(row("a\nb  q=1").contains("  \"a\\nb  q=1\"  "));
     }
 
     #[test]
