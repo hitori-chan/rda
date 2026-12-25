@@ -439,20 +439,27 @@ pub fn write_doc(p: &Path, doc: &toml_edit::DocumentMut) -> Result<()> {
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d).map_err(|e| Error::Config(format!("{}: {e}", d.display())))?;
     }
-    // a whole file or the old one: a reader meanwhile, a full disk. A link
-    // stays one (a .rda.toml kept elsewhere).
+    write_whole(p, &doc.to_string()).map_err(|e| Error::Config(format!("{}: {e}", p.display())))
+}
+
+/// Writes a file of the user's: a whole one or the old one, for a reader
+/// meanwhile or a full disk. A link stays one (a .rda.toml kept elsewhere).
+pub fn write_whole(p: &Path, text: &str) -> std::io::Result<()> {
+    let had = std::fs::metadata(p);
+    if had.as_ref().is_ok_and(|m| !m.is_file()) {
+        return std::fs::write(p, text); // a pipe, /dev/stdout
+    }
     let p = &std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    let tmp = p.with_extension(format!("toml.tmp{}", std::process::id()));
-    let r = std::fs::write(&tmp, doc.to_string())
-        .and_then(|()| match std::fs::metadata(p) {
+    let tmp = p.with_added_extension(format!("tmp{}", std::process::id()));
+    std::fs::write(&tmp, text)
+        .and_then(|()| match had {
             Ok(m) => std::fs::set_permissions(&tmp, m.permissions()),
             Err(_) => Ok(()),
         })
-        .and_then(|()| std::fs::rename(&tmp, p));
-    r.map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        Error::Config(format!("{}: {e}", p.display()))
-    })
+        .and_then(|()| std::fs::rename(&tmp, p))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })
 }
 
 /// `t[key] = v`: an existing value replaced where it is, with the comments

@@ -1,6 +1,7 @@
 //! The store: cleaning it up, exporting work and putting it back.
 
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
 
 use super::*;
 
@@ -1099,6 +1100,25 @@ fn export_and_restore() {
     assert_eq!(e.file("b.rda"), before);
     e.ok("-d b batch b.rda --keep-going");
     e.ok("-d b export --out b.rda");
+    // a disk that is full (here, files of 512 bytes at most) leaves it whole
+    let before = e.file("b.rda");
+    let mut c = e.cmd("-d b export --out b.rda");
+    // SAFETY: both calls are async-signal-safe.
+    unsafe {
+        c.pre_exec(|| {
+            let most = libc::rlimit {
+                rlim_cur: 512,
+                rlim_max: 512,
+            };
+            libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
+            libc::setrlimit(libc::RLIMIT_FSIZE, &raw const most);
+            Ok(())
+        });
+    }
+    let o = Env::finish(c, "");
+    assert_eq!(o.code, 1, "{o:?}");
+    has(&o.err, &["b.rda: File too large"]);
+    assert_eq!(e.file("b.rda"), before);
     e.ok("-d b tag rm compute decoded math");
     e.fails(
         "-d b export --out b.rda",

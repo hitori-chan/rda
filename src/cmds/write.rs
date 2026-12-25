@@ -545,7 +545,8 @@ pub fn export(
     if !force {
         kept(s, path, &text)?;
     }
-    std::fs::write(path, &text).map_err(|e| Error::Other(format!("{}: {e}", path.display())))?;
+    crate::config::write_whole(path, &text)
+        .map_err(|e| Error::Other(format!("{}: {e}", path.display())))?;
     if other.is_none()
         && let Ok(abs) = std::fs::canonicalize(path)
     {
