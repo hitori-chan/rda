@@ -1002,6 +1002,15 @@ fn lists_and_batches_keep_what_was_asked() {
     has(&o.out, &["name\taddress\tsize\n", "# cfg get limit\n"]);
     let o = e.input("batch -", "fn ls --limit 1 -o json\ncfg get limit\n");
     has(&o.out, &["]\n# cfg get limit\n"]);
+    // its own -q and --timeout too, which the lines after it don't get
+    let o = e.input(
+        "batch -",
+        "dec comput -q --timeout 200\ndec mai\ndec comput -q\npy '[rda.ctx.current().timeout <= 100]'\n",
+    );
+    assert_eq!(o.code, 0, "{o:?}");
+    lacks(&o.err, &["no name is 'comput'"]);
+    has(&o.err, &["no name is 'mai': took main"]);
+    has(&o.out, &["<= 100]'\n[true]\n"]);
 }
 
 #[test]

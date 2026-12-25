@@ -38,8 +38,12 @@ impl Sessions {
     }
 
     /// The session for `db` (another database than `-d`'s: `diff`).
+    /// One open already takes this command's `-q`, `-v` and `--timeout`:
+    /// each of a batch's lines has its own.
     pub fn get_db(&mut self, app: &App, db: &crate::store::Db) -> Result<&Session> {
-        if !self.open.contains_key(&db.idb) {
+        if let Some(s) = self.open.get_mut(&db.idb) {
+            s.opts = app.opts_for(db)?;
+        } else {
             let s = app.session_for(db)?;
             self.open.insert(db.idb.clone(), s);
         }
@@ -49,7 +53,10 @@ impl Sessions {
     pub fn take(&mut self, app: &App) -> Result<Session> {
         let db = app.db()?;
         match self.open.remove(&db.idb) {
-            Some(s) => Ok(s),
+            Some(mut s) => {
+                s.opts = app.opts_for(&db)?;
+                Ok(s)
+            }
             None => app.session_for(&db),
         }
     }
