@@ -41,7 +41,7 @@ $RDA close                      # stops its IDA process
 ```sh
 cargo test                       # everything, a few minutes
 cargo test --test e2e store::    # one subject
-./dev.sh check                   # all that needs no IDA: formats, lints, unit, file and docs tests
+./scripts/dev.sh check           # all that needs no IDA: formats, lints, unit, file and docs tests
 ```
 
 | Suite | Where | Runs against |
@@ -52,7 +52,7 @@ cargo test --test e2e store::    # one subject
 | Python tests | `tests/py/`, run by `tests/py.rs` | the package's modules that need no IDA |
 | e2e tests | `tests/e2e/` | real IDA and ida-nexus, on the fixtures in `tests/fixtures` |
 
-GitHub runs `./dev.sh check` on each push to `main` and each pull
+GitHub runs `./scripts/dev.sh check` on each push to `main` and each pull
 request. The e2e tests need IDA, so run those yourself: without IDA,
 ida-nexus, BinDiff or `llvm-mc` they fail. Their harness,
 `tests/e2e/main.rs`, gives each test a workspace and directories of its
@@ -208,9 +208,9 @@ A change that breaks one needs a reason in
   redistribute.
 - A change to a command's behaviour has a test. A change to what
   commands accept or print bumps the minor version and updates
-  [Commands](docs/COMMANDS.md). `./dev.sh release X.Y.Z` puts the version
-  in each file that has it, checks, commits and tags it `vX.Y.Z`: push with
-  `git push --follow-tags`.
+  [Commands](docs/COMMANDS.md). `./scripts/dev.sh release X.Y.Z` puts
+  the version in each file that has it, checks, commits and tags it
+  `vX.Y.Z`: push with `git push --follow-tags`.
 - A new ida-nexus release goes in `nexus::VERSION` and the docs together;
   a new protocol in `nexus::PROTOCOL`.
 

@@ -1,12 +1,12 @@
 #!/bin/sh
 # The checks before a commit, and a release.
 #
-#   ./dev.sh check           all that needs no IDA: formats, lints, the unit, file and docs tests
-#   ./dev.sh release X.Y.Z   the version in every file that has it, checked, committed and tagged
+#   ./scripts/dev.sh check           all that needs no IDA: formats, lints, the unit, file and docs tests
+#   ./scripts/dev.sh release X.Y.Z   the version in every file that has it, checked, committed and tagged
 #
 # The whole suite needs IDA: run `cargo test` before a release.
 set -eu
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
 ruff=ruff@0.17.8  # a new one can ask for more: raised by hand
 
@@ -62,5 +62,5 @@ release() {
 case ${1-} in
 check) check ;;
 release) release "${2:?the version}" ;;
-*) sed -n '2,7s/^# \{0,1\}//p' "$(basename "$0")"; exit 2 ;;
+*) sed -n '2,7s/^# \{0,1\}//p' scripts/dev.sh; exit 2 ;;
 esac
