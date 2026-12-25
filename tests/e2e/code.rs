@@ -2287,6 +2287,20 @@ fn patch_asm() {
     // C++ names as `dis` has them
     let new = "call operator new(ulong)";
     assert_eq!(asm("shapes", "0x2426", new), format!("e8e5fcffff {new}"));
+    let dispose = "call std::string::_M_dispose(void)";
+    assert_eq!(
+        asm("shapes", "0x227b", dispose),
+        format!("e8d0feffff {dispose}")
+    );
+    // a name that is this one's whole, before one that is short for another's
+    let (whole, short) = (
+        "_ZN3Dev4initERKSs",
+        "_ZN3Dev4initERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE",
+    );
+    e.ok(&["-d", "shapes", "sym", "rename", "0x2426", short]);
+    e.ok(&["-d", "shapes", "sym", "rename", "0x227b", whole]);
+    let at = e.rows("-d shapes addr 'Dev::init(std::string const&)'");
+    assert_eq!(col(&at, "address"), ["0000227b"], "{at:?}");
     // 16-bit code, a DOS program: LLVM writes 32-bit instructions
     let mut dos = vec![0; 32];
     dos[..10].copy_from_slice(b"MZ\x2d\0\x01\0\0\0\x02\0");

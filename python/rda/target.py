@@ -202,13 +202,17 @@ def _overload(t: str) -> list[int]:
         s = s.replace(" ", "").replace("(void)", "()")
         return s.removesuffix("const")
 
-    def called(raw: str) -> tuple[str, str]:  # as IDA shows it in an instruction too: `ulong` for `unsigned long`
-        return key(names.with_params(raw) or ""), key(
-            ida_name.demangle_name(raw, ida_ida.inf_get_short_demnames()) or ""
-        )
+    def short(ea: int) -> str:  # as IDA shows it in an instruction: `ulong` for `unsigned long`
+        return key(ida_name.get_short_name(ea) or "")
 
-    want = key(t)
-    return [ea for ea in names.by_name(strip_params(t)) if want in called(names.raw(ea) or "")]
+    want, name = key(t), strip_params(t)
+    if found := [ea for ea in names.by_name(name) if want == key(names.with_params(names.raw(ea) or "") or "")]:
+        return found  # the whole name, before one that is short for another
+    if (found := [ea for ea in names.by_name(name) if want == short(ea)]) or "::" not in name:
+        return found
+    last = "::" + name.rsplit("::", 1)[1]  # IDA shows `std::string` for all of `std::__cxx11::basic_string<…>`
+    same = lambda n: "::~" in n if last.startswith("::~") else n.endswith(last)  # noqa: E731
+    return [ea for n, eas in names.all_names().items() if same(n) for ea in eas if want == short(ea)]
 
 
 def _address(v: int, t: str, widen: bool = False) -> int:
