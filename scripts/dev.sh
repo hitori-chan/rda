@@ -62,7 +62,7 @@ release() {
 }
 
 # The binary links no library of the system's. The archive has the licences
-# of the crates in it.
+# of what is in it: the crates, Rust's own library and musl (rust.html).
 dist() {
     triple=x86_64-unknown-linux-musl
     built=${CARGO_TARGET_DIR:-target}
@@ -71,6 +71,7 @@ dist() {
     rm -rf "$out"
     mkdir -p "$out/rda/licenses"
     cp "$built/$triple/release/rda" LICENSE LICENSE-EXCEPTION "$out/rda"
+    cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$out/rda/licenses/rust.html"
     cargo metadata -q --format-version 1 --locked --filter-platform $triple |
         jq -r '.packages[] | select(.source) | "\(.name)-\(.version) \(.manifest_path)"' |
         while read -r crate manifest; do
