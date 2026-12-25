@@ -237,6 +237,11 @@ fn elf_lists_and_code() {
         col(&e.rows("cg callers add --depth 2"), "name"),
         ["compute", "main"]
     );
+    // deeper than the graph is: it ends where the functions do
+    assert_eq!(
+        e.rows("cg callers add --depth 1000000000000"),
+        e.rows("cg callers add --depth 2")
+    );
     // a prototype Hex-Rays prints one parameter a line (past its 200
     // columns) stays as it is: the declarations start after its `{`
     e.ok("type apply add 'unsigned __int64 add(unsigned __int64 a1, __int64 a2, __int64 a3, __int64 a4, __int64 a5, unsigned __int64 a6, _QWORD *a7, _QWORD *a8, _QWORD *a9, _QWORD *a10, _QWORD *a11, _QWORD *a12, _QWORD *a13, _QWORD *a14)'");

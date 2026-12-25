@@ -424,6 +424,8 @@ def _graph(start: int | None, depth: int, step, first=None, ends: list | None = 
     frontier = [start]
     out = []
     for d in range(1, depth + 1):
+        if not frontier:
+            break
         nxt = []
         for f in frontier:
             found = list(first if first is not None and d == 1 else step(f))
