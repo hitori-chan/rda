@@ -101,6 +101,11 @@ fn writes_and_undo() {
     // a prototype; fewer parameters than it had, said so
     let a = e.obj("type apply compute 'int (int x, int y)'");
     assert_eq!(a["type"], "int compute(int x, int y)");
+    // whose name is a word of IDA's C, which the prototype isn't
+    e.ok("sym rename compute __hidden");
+    let a = e.obj("type apply __hidden 'int (int x, int y)'");
+    assert_eq!(a["type"], "int __hidden(int x, int y)");
+    e.ok("undo -n 2");
     let fewer = e.run("type apply compute 'int (int x)'");
     assert!(
         fewer.code == 0 && fewer.err.contains("had 2 parameters"),

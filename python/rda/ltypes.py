@@ -573,13 +573,14 @@ def _unsized_elements(t: ida_typeinf.tinfo_t) -> None:
 # -- apply
 
 
-def _named_proto(decl: str, name: str) -> str:
-    """`int (char *)` with the function's name: `int f(char *)`."""
+def _named_proto(decl: str) -> str:
+    """`int (char *)` with a name, `int f(char *)`: not the function's, which
+    may be a word of IDA's C (`__pure`)."""
     i = decl.find("(")
-    return decl[:i].rstrip() + " " + (re.sub(r"\W", "_", name) or "f") + decl[i:]
+    return f"{decl[:i].rstrip()} f{decl[i:]}"
 
 
-def _prototype(tif: ida_typeinf.tinfo_t, decl: str, ea: int, t_: str) -> None:
+def _prototype(tif: ida_typeinf.tinfo_t, decl: str, t_: str) -> None:
     """`decl` parsed into `tif` as a function's prototype, its name optional.
     Named first: IDA 9.5 drops the parameters' names from a prototype
     without one (`int (int x)` reads as `int (int)`)."""
@@ -587,10 +588,10 @@ def _prototype(tif: ida_typeinf.tinfo_t, decl: str, ea: int, t_: str) -> None:
     with placeholders(found):
         if any(
             ida_typeinf.parse_decl(tif, None, d + ";", ida_typeinf.PT_SIL) is not None and tif.is_func()
-            for d in (_named_proto(text, names.raw(ea)), text)
+            for d in (_named_proto(text), text)
         ):
             return
-        wrong = templates.show(why(_named_proto(text, "f") + ";"), found)
+        wrong = templates.show(why(_named_proto(text) + ";"), found)
     raise err.bad_args(
         f"{t_} is a function: its type is a prototype (`int f(char *s)`); IDA cannot parse {decl!r}",
         f"what is wrong: {wrong}",
@@ -632,7 +633,7 @@ def type_apply(args: dict) -> dict:
     had = None
     if is_func:
         if not (tif.get_named_type(None, decl) and tif.is_func()):
-            _prototype(tif, decl, ea, t_)
+            _prototype(tif, decl, t_)
         _as_declared(tif, ea, t_)
         cur = ida_typeinf.tinfo_t()
         if ida_nalt.get_tinfo(cur, ea) and cur.is_func():
@@ -643,7 +644,7 @@ def type_apply(args: dict) -> dict:
             if not ida.is_extern(ida.seg(ea)):
                 raise err.bad_args(f"{target.shown(t_, ea)} is no function's start: a prototype goes on a function")
             if tif.get_type_name() is None:
-                _prototype(tif, decl, ea, t_)
+                _prototype(tif, decl, t_)
             if ida_ida.inf_get_filetype() == ida_ida.f_PE:  # there an import is a pointer to the function
                 to = ida_typeinf.tinfo_t()
                 to.create_ptr(tif)
