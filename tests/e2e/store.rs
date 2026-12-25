@@ -912,6 +912,7 @@ fn export_and_restore() {
         std::fs::read(e.work().join("other.patched")).unwrap(),
         [&b[..], b"more"].concat()
     );
+    e.ok("patch export other.patched --input other"); // again, though `other` can't be written
     std::fs::write(e.work().join("short"), &a[..0x1000]).unwrap();
     let short = "patch export short.patched --input short";
     e.fails(short, 1, &["ends before the patch at 004011a9"]);

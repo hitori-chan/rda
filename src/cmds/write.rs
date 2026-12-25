@@ -378,7 +378,10 @@ fn patch_export(
     }
     std::fs::write(&out, image).map_err(|e| failed(&out, e))?;
     if let Ok(m) = src.metadata() {
-        let _ = std::fs::set_permissions(&out, m.permissions()); // a program still runs
+        use std::os::unix::fs::PermissionsExt;
+        // a program still runs, and the next export can write over this one
+        let mode = m.permissions().mode() | 0o200;
+        let _ = std::fs::set_permissions(&out, std::fs::Permissions::from_mode(mode));
     }
     Ok(super::message(
         app,
