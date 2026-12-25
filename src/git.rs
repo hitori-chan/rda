@@ -133,22 +133,33 @@ pub(crate) fn ignored(file: &Path, own: impl FnOnce(&Path) -> Gitignore) -> bool
     };
     let list = |dir: &Path, file: &Path| {
         let mut list = GitignoreBuilder::new(dir);
-        for l in String::from_utf8_lossy(&read(file, TEXT)?).lines() {
+        let text = String::from_utf8_lossy(&read(file, TEXT)?).into_owned();
+        for l in text.trim_start_matches('\u{feff}').lines() {
             let _ = list.add_line(None, l); // git passes over a bad one too
         }
         list.build().ok()
     };
-    let above = file.ancestors().skip(1).take_while(|d| d.starts_with(root));
-    // the nearest list that says something of the file has it
-    above
-        .filter_map(|d| list(d, &d.join(".gitignore")))
+    let mut on_the_way: Vec<_> = file.ancestors().take_while(|d| *d != root).collect();
+    on_the_way.reverse();
+    let mut lists: Vec<_> = [own(root)]
+        .into_iter()
         .chain(list(root, &common(&git).join("info/exclude")))
-        .chain([own(root)])
-        .find_map(|l| match l.matched_path_or_any_parents(file, false) {
+        .chain(list(root, &root.join(".gitignore")))
+        .collect();
+    // the last list that says something has it; in a folder that is ignored
+    // git reads no other
+    on_the_way.iter().any(|&path| {
+        let folder = path != file;
+        let says = |l: &Gitignore| match l.matched(path, folder) {
             Match::None => None,
             said => Some(said.is_ignore()),
-        })
-        .unwrap_or(false)
+        };
+        let ignored = lists.iter().rev().find_map(says);
+        if folder {
+            lists.extend(list(path, &path.join(".gitignore")));
+        }
+        ignored.unwrap_or(false)
+    })
 }
 
 #[cfg(test)]
@@ -262,6 +273,12 @@ mod tests {
             ["!.x.local", "", ".x.local", ""],
             ["", "", "", ".x.*"],
             ["", "!.x.local", "", ".x.*"],
+            ["\u{feff}.x.local", "", "", ""],
+            ["a/", "!.x.local\n!b/", "", ""], // in a folder that is ignored
+            ["b/", "!b/.x.local", "", ""],
+            ["b/", "!b/", "", ""],
+            ["", "", "a/b", "!.x.local"],
+            ["a/*\n!a/b/", "", "", ""],
         ] {
             fs::write(d.path().join(".gitignore"), lists[0]).unwrap();
             fs::write(d.path().join("a/.gitignore"), lists[1]).unwrap();
