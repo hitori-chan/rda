@@ -23,6 +23,7 @@ import ida_name
 import ida_segregs
 import ida_typeinf
 import ida_ua
+import ida_xref
 import idautils
 
 from . import ctx, err, fmt, hooks, ida, names, relocs, target
@@ -104,10 +105,11 @@ def _readable(ea: int, was: set[int]) -> bool:
     return ida_bytes.is_code(ida_bytes.get_flags(ea)) or _undefined(ea, was)
 
 
-def _redo_code(ea: int, size: int) -> None:
+def _redo_code(ea: int, size: int, back: bool = False) -> None:
     """Code under new bytes: decoded again, and the decompiler told. Its
     function stays, and what people wrote beside it. IDA's own analysis
-    would stop at the first of several NOPs."""
+    would stop at the first of several NOPs. `back`: the bytes are those
+    from before a patch."""
     end, was, noted = ea + size, set(), []
     h = ida_bytes.get_item_head(ea)
     while h > ea - 16 and _undefined(h, was) and _undefined(h - 1, was):
@@ -117,7 +119,7 @@ def _redo_code(ea: int, size: int) -> None:
     stack, frame = _stack(f, after), _frame(f)[1] if f is not None else {}
     with hooks.analysis():
         while h < end:
-            h = _decode(h, end, was, noted) if _readable(h, was) else ida_bytes.get_item_end(h)
+            h = _decode(h, end, was, noted, back) if _readable(h, was) else ida_bytes.get_item_end(h)
         ida_auto.auto_wait()
         now = _stack(f, after)
         if now != stack and None not in (stack, now):
@@ -130,12 +132,14 @@ def _redo_code(ea: int, size: int) -> None:
     forget()
 
 
-def _decode(at: int, end: int, was: set[int], noted: list) -> int:
+def _decode(at: int, end: int, was: set[int], noted: list, back: bool) -> int:
     """The code at `at`, instruction by instruction, up to `end` and the
-    next one that is there already, or to data; where it stopped. `was`
-    gets the bytes that were code, `noted` people's comments on them."""
+    next one that is there already, or to data; where it stopped. Past
+    `end`, a patch's only while it runs on: what a jump leaves of an
+    instruction would take the next function's code for its own. `was` gets
+    the bytes that were code, `noted` people's comments on them."""
     insn, h = ida_ua.insn_t(), at
-    while _readable(h, was) and (h < end or h < end + PAST and _undefined(h, was)):
+    while _readable(h, was) and (h < end or h < end + PAST and _undefined(h, was) and (back or _runs_to(h))):
         n = max(ida_ua.decode_insn(insn, h), 0)
         old = h
         while old < h + max(n, 1) and _readable(old, was):  # what lies under it
@@ -152,6 +156,11 @@ def _decode(at: int, end: int, was: set[int], noted: list) -> int:
         h += ida_ua.create_insn(h) or 1
     ida_auto.plan_range(at, h)
     return h
+
+
+def _runs_to(ea: int) -> bool:
+    """The instruction before `ea` goes on to it, or one jumps there."""
+    return ida_xref.get_first_cref_to(ea) != ida.BADADDR
 
 
 def _say_lost(start: int, end: int, was: set[int]) -> None:
@@ -471,7 +480,7 @@ def patch_rm(args: dict) -> dict:
         if s < e:
             kept[s] = (was[s - start : e - start], now[s - start : e - start])
     _keep(kept)
-    _redo_code(lo, hi - lo)
+    _redo_code(lo, hi - lo, back=True)
     return {"data": {"address": fmt.addr(lo), "loc": names.loc(lo), "reverted": hi - lo}}
 
 

@@ -416,6 +416,21 @@ fn a_patch_leaves_the_next_function_alone() {
     assert_eq!(e.ok("export"), said);
 }
 
+/// A patch that ends in a jump, in a stub of one: the byte left of the old
+/// instruction doesn't take the code behind it for its own.
+#[test]
+fn a_patch_reads_no_code_past_its_jump() {
+    let e = Env::new(&["shapes"]);
+    e.obj("open shapes");
+    let code = || e.ok("dis 0x2086 --end 0x2090");
+    let (before, stub) = (code(), e.obj("fn get 0x2080"));
+    has(&before, &["push", "jmp"]);
+    e.ok("patch bytes 0x2080 e90b000000"); // leaves the byte at 0x2085
+    assert_eq!(code(), before);
+    e.ok("patch rm 0x2080");
+    assert_eq!((code(), e.obj("fn get 0x2080")), (before, stub));
+}
+
 #[test]
 fn code_a_patch_took_away_comes_back() {
     let e = Env::new(&["hello2", "ends", "empty_base"]);
