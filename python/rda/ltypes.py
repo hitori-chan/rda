@@ -541,9 +541,12 @@ def type_field(args: dict) -> dict:
             f"`rda type field {fmt.word(bname)} {fmt.hx(off - bat // 8)} {name} {fmt.word(tdecl)}`: {sname}'s methods see it too",
         )
     over = [m.name for m in members if m.offset < (off + size) * 8 and off * 8 < m.offset + m.size]
+    cmt = next((m.cmt for m in members if m.offset == off * 8), "")
     point(f"type field {sname} {fmt.hx(off)} {name} {tdecl}")
     try:
         t.add_udm(name, mt, off * 8, ida_typeinf.ETF_MAY_DESTROY)
+        if cmt:  # what was said of the member there
+            t.set_udm_cmt(t.find_udm(off * 8), cmt)
     except ValueError as e:
         ida_undo.perform_undo()
         HISTORY.pop()

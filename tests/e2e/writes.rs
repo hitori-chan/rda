@@ -66,6 +66,13 @@ fn writes_and_undo() {
     assert_eq!(f["size"], 24);
     // b gone, a gap in its place
     assert_eq!(e.obj("type field pair 0x4 --rm")[0]["members"], 3);
+    // a member set again keeps its comment
+    e.ok("type create 'struct noted { int a; unsigned lo : 3, hi : 5; };'");
+    e.ok(r#"py "t = ida_typeinf.tinfo_t(); t.get_named_type(None, 'noted'); t.set_udm_cmt(0, 'how many'); 1""#);
+    has(
+        &e.ok("type field noted 0 count 'unsigned int'"),
+        &["unsigned int count; ///< how many"],
+    );
     e.fails(
         "type create 'struct bad { int a; foo_t b; };'",
         2,
