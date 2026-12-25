@@ -729,7 +729,7 @@ fffffe000711237b  (29)  gpu-fw-early-wake-timeout-ms  refs=AGXArmFirmware::setup
 | `type ls [PATTERN]` | list the database's types |
 | `type get TYPE...` | print each type as C, with its members' offsets in comments |
 | `type create [C \| -F FILE \| -]` | make types from C, a header (`-F`, `--file`) or stdin; one of the same name is replaced |
-| `type rm TYPE...` | delete types |
+| `type rm TYPE...` | delete types, not one that is part of others (a member, a base class, what a typedef names) unless those go too |
 | `type field STRUCT OFFSET NAME TYPE` | set the member at OFFSET, replacing what it overlaps (the structure grows past its end); the comment of one there stays |
 | `type field STRUCT OFFSET --rm` | remove the member there (of a byte's bit fields, the first) |
 | `type apply ADDR TYPE` | set a function's prototype, or the type of data |

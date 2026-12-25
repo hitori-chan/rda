@@ -4,12 +4,14 @@
 
 import difflib
 import re
+import shlex
 
 import ida_bytes
 import ida_ida
 import ida_nalt
 import ida_typeinf
 import ida_undo
+import ida_xref
 
 from . import cnames, ctx, err, fmt, hooks, ida, imports, names, origin, target
 from .edit import HISTORY, exact, point
@@ -354,6 +356,22 @@ def _fix_sizes(sizes: dict[str, int]) -> None:
         t.set_named_type(None, name, ida_typeinf.NTF_REPLACE)
 
 
+_VALUE = re.compile(r"(`[^`]+`|[A-Za-z_$][\w$]*(?:::[\w$~]+)*)(?=\s+[\w`]|\s*[{;])")
+
+
+def _by_value(text: str) -> list[str]:
+    """The names in C that may be those of a member's type, or a base's."""
+    return list(dict.fromkeys(m.group(1).strip("`") for m in _VALUE.finditer(text)))
+
+
+def sizeless(name: str) -> bool:
+    """A structure one of whose parts has no size."""
+    t = ida_typeinf.tinfo_t()
+    return (
+        t.get_named_type(None, name) and t.is_udt() and not t.is_forward_decl() and t.get_size() == ida_typeinf.BADSIZE
+    )
+
+
 @command("type_create")
 def type_create(args: dict) -> dict:
     """Types from C declarations; a type of the same name is replaced. IDA's
@@ -372,6 +390,12 @@ def type_create(args: dict) -> dict:
         sizes = _unfixed(decls)
         wanted = [n for d in decls if (n := cnames.declared(d))]
         had = {n for n in wanted if named(n) is not None}
+        if gone := next((n for n in _by_value(text) if n not in wanted and sizeless(n)), None):
+            raise err.Err(  # IDA crashes on a type made of one
+                "rejected",
+                f"{gone} has no size, as a type that was part of it is deleted",
+                f"`rda type get {shlex.quote(gone)}` shows it (`#N`): make it again first",
+            )
         point("type create " + ", ".join(wanted))
         with hooks.types_made() as made:
             if _make("\n".join(decls)):  # each ends in `;`, the last one too
@@ -393,19 +417,52 @@ def type_create(args: dict) -> dict:
         HISTORY.pop()
         raise
     _forget()
-    rows = []
+    rows, unsized = [], []
     for name in dict.fromkeys([*wanted, *made]):  # those within a structure or a namespace too
         t = ida_typeinf.tinfo_t()
         if not t.get_named_type(None, name) or name not in wanted and t.is_forward_decl():
             continue
         origin.claim("types", name)
+        if sizeless(name):
+            unsized.append(name)
         rows.append(fmt.row({**_row(name, t), "replaced": name in had if name in wanted else made[name]}))
+    if unsized:
+        some = ", ".join(unsized[:3]) + (", …" if len(unsized) > 3 else "")
+        ctx.note(f"{some}: of no known size, as a type that is part of it is only declared, or deleted")
     return {"rows": rows, "total": len(rows)}
+
+
+def _holders(name: str) -> list[str]:
+    """The types that type `name` is part of: a member's, or an array's of
+    one, a base class, what a typedef names. Not those that point to it."""
+    t, out = ida_typeinf.tinfo_t(), {}
+    if not t.get_named_type(None, name):
+        return []
+    for x in ida.refs_to(t.get_tid(), ida_xref.XREF_ALL):
+        h = ida_typeinf.tinfo_t()
+        if h.get_type_by_tid(x.frm) and (name := h.get_type_name()) and h.get_ordinal():
+            out[name] = None
+    return list(out)
 
 
 @command("type_rm")
 def type_rm(args: dict) -> dict:
     targets = [find(n).get_type_name() or n.strip() for n in args["targets"]]  # as IDA spells each
+    held, todo = {}, list(targets)  # {what is part of others: those}
+    while todo:
+        n = todo.pop()
+        if n not in held:
+            held[n] = _holders(n)
+            todo += held[n]
+    if more := [n for n in held if n not in targets]:
+        # these would be left without a size, and IDA crashes on a type made of one
+        n = next(n for n in targets if held[n])
+        some = ", ".join(held[n][:3]) + (", …" if len(held[n]) > 3 else "")
+        raise err.Err(
+            "rejected",
+            f"{n} is part of {some}",
+            f"to delete all: `rda type rm {' '.join(map(shlex.quote, [*targets, *more]))}`" if len(more) < 10 else None,
+        )
     point("type rm " + ", ".join(targets))
     for n in targets:
         if not ida_typeinf.del_named_type(None, n, ida_typeinf.NTF_TYPE):

@@ -828,6 +828,14 @@ def lines(
             else:
                 idas[name] = c
     made = {n: _declared(n) for n in types}
+    from .ltypes import _kind, find, sizeless
+
+    if broken := [n for n in types if _kind(find(n)) in ("struct", "union") and sizeless(n)]:
+        made |= {n: cnames.ahead(_kind(find(n)), n) for n in broken}  # IDA reads it back no other way
+        some = ", ".join(broken[:3]) + (", …" if len(broken) > 3 else "")
+        ctx.note(
+            f"{some}: declared only, without members, as a type that was part of it is deleted (`rda type get`: `#N`)"
+        )
     typed = [x for x in sections["rest"] if x.startswith(("type apply ", "lvar retype "))]
     needed = _named_in(idas, [*made.values(), *typed])
     for n, c in _in_order({**made, **needed}):
@@ -835,8 +843,9 @@ def lines(
             add("types", _line("type", "create", c), "types")
         else:  # IDA's, which a line here names, or one ahead of its members
             sections["types"].append(_line("type", "create", c))
-    for n in sorted(gone["types"]):
-        add("types", _line("type", "rm", n), "types")
+    if gone["types"]:  # in one line: one may be part of another
+        add("types", _line("type", "rm", *sorted(gone["types"])), "types")
+        counts["types"] += len(gone["types"]) - 1
     if sections["imports"]:
         sections["imports"].insert(0, "# other images' symbols (`rda sym copy`): no work of this database's")
     order = [k for k in _KINDS if k in counts]

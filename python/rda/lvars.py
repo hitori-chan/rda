@@ -133,6 +133,8 @@ def lvar_retype(args: dict) -> dict:
     f = target.function(args["target"], fuzzy=False)
     var, decl = args["var"], args["type"]
     tif = parse_type(decl)
+    if tif.get_size() in (0, ida_typeinf.BADSIZE):
+        raise err.bad_args(f"{decl!r} has no size: a variable needs one")
     cf = decompile(f)
     i, lv = _find(cf, var)
     where = locator(lv)

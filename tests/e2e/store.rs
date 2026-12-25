@@ -1024,9 +1024,34 @@ fn types_within_types_come_back() {
         make("struct Pair<int, int> { Pair<int,int> *next; };"),
         ["Pair<int, int> 8 -"]
     );
+    // one that is part of others goes with them only, as they would have no
+    // size: IDA crashes on a type made of such a one
+    make("struct S { int s; }; struct ` h` { S s[2]; }; typedef ` h` H; struct Ptr { S *s; };");
+    e.fails(
+        "type rm S",
+        1,
+        &["S is part of  h\n", "`rda type rm S ' h' H`"],
+    );
+    e.ok(&["type", "rm", "S", " h", "H"]);
+    // IDA's window lets it go
+    make("struct S { int s; }; struct Hs { S s; };");
+    e.ok("py 'ida_typeinf.del_named_type(None, \"S\", ida_typeinf.NTF_TYPE)'");
+    let says = "Hs has no size, as a type that was part of it is deleted";
+    e.fails("type create 'struct Of { Hs h; };'", 1, &[says]);
+    e.fails("lvar retype main v3 Hs", 2, &["'Hs' has no size"]);
+    e.fails("lvar retype main v3 void", 2, &["'void' has no size"]);
+    assert_eq!(
+        make("struct Hs { int n; }; struct Of { Hs h; };"),
+        ["Hs 4 true", "Of 4 -"]
+    );
     e.ok("type rm Gone");
 
-    e.ok("export --out notes.rda");
+    // one with a part deleted in IDA's window: a name alone, and what comes after it
+    make("struct S { int s; }; struct Cut { S s; }; struct Cuts { Cut *c; };");
+    e.ok("py 'ida_typeinf.del_named_type(None, \"S\", ida_typeinf.NTF_TYPE)'");
+
+    let o = e.run("export --out notes.rda");
+    has(&o.err, &["Cut: declared only, without members"]);
     has(
         &e.file("notes.rda"),
         &["struct UsesGone { /* 0x0 */ void *g; /* 0x8 */ int n; }"],
@@ -1046,7 +1071,10 @@ fn types_within_types_come_back() {
     };
     let (was, now) = (types("hello"), types("again"));
     assert!(was.len() > 20, "{was:#?}");
-    for l in was.iter().filter(|l| !l.contains('#')) {
+    for l in was
+        .iter()
+        .filter(|l| !l.contains('#') && !l.starts_with("Cut "))
+    {
         assert!(now.contains(l), "{l} not in {now:#?}");
     }
 }
