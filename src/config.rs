@@ -276,10 +276,16 @@ impl Config {
 /// has: `[db]` (workspace.rs reads it) and `[[fold]]`.
 fn unread(t: &toml::Table, under: &str, out: &mut Vec<String>) {
     for (k, v) in t {
-        let name = if under.is_empty() {
-            k.clone()
+        // `"nexus.cmd" = …` is one key with a dot in it, not a setting
+        let key = if k.contains('.') {
+            format!("{k:?}")
         } else {
-            format!("{under}.{k}")
+            k.clone()
+        };
+        let name = if under.is_empty() {
+            key
+        } else {
+            format!("{under}.{key}")
         };
         if under.is_empty() && (k == "db" || k == "fold") || find_key(&name).is_some() {
             continue;
@@ -507,6 +513,14 @@ mod tests {
         assert_eq!(c.get("timeout.call"), ("7".into(), Source::File(shared)));
         let names: Vec<String> = c.folds(None).unwrap().into_iter().map(|f| f.name).collect();
         assert_eq!(names, ["s", "l"]);
+    }
+
+    #[test]
+    fn a_key_with_a_dot_in_it_is_no_setting() {
+        let mut out = Vec::new();
+        let t = "\"nexus.cmd\" = \"x\"\nlimit = 3\n[timeout]\ncall = 7\n\"a.b\" = 1\n";
+        unread(&t.parse().unwrap(), "", &mut out);
+        assert_eq!(out, ["\"nexus.cmd\"", "timeout.\"a.b\""]);
     }
 
     #[test]
