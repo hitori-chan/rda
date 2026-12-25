@@ -624,6 +624,22 @@ def _lvar_lines(moved=None) -> tuple[list[str | None], int]:
     return out, lost
 
 
+_COMMENT = re.compile(r"///(<?) ?(.*)$")
+
+
+def _declared(name: str) -> str:
+    """The local type `name` as C on one line that IDA reads back whole: a
+    comment of it or of a member, which IDA prints to its line's end
+    (`///< …`), is closed (`/**< … */`), one of several lines made one."""
+    from .ltypes import c_text, find
+
+    lines = (
+        _COMMENT.sub(lambda m: f"/**{m[1]} {m[2].replace('*/', '* /')} */", s.strip())
+        for s in c_text(name, find(name)).splitlines()
+    )
+    return re.sub(r" \*/ /\*\*<? ", " ", " ".join(lines))
+
+
 def _renames(base: dict, new: dict[int, str]) -> list[tuple[int, str]]:
     """The names `new` gives, in an order that works on a database with the
     baseline's: an address giving up a name another one takes goes first; in
@@ -786,9 +802,9 @@ def lines(
     needed = _named_in(idas, [*types.values(), *typed])
     for n in _order_types({**types, **needed}):
         if n in types:
-            add("types", _line("type", "create", types[n]), "types")
+            add("types", _line("type", "create", _declared(n)), "types")
         elif not from_library(n, needed[n]):  # a fresh database has its libraries'
-            sections["types"].append(_line("type", "create", needed[n]))  # IDA's: a line here names it
+            sections["types"].append(_line("type", "create", _declared(n)))  # IDA's: a line here names it
     for n in sorted(gone["types"]):
         add("types", _line("type", "rm", n), "types")
     if sections["imports"]:

@@ -873,6 +873,8 @@ fn export_and_restore() {
     for w in [
         "type create 'struct ring { int head; int tail; }'",
         "type field ring 0x8 buf 'char *'",
+        // a member's comment, which IDA prints to the end of the line
+        r#"py "t = ida_typeinf.tinfo_t(); t.get_named_type(None, 'ring'); t.set_udm_cmt(0, 'next /* in */ ring'); 1""#,
         // a name with template arguments, used by an older type: exported first
         "type create 'struct Box<int,char> { long a; }'",
         "type field ring 0x10 box 'Box<int, char>'",
@@ -949,7 +951,7 @@ fn export_and_restore() {
         &text,
         &[
             "patch bytes 004011a9 be16000000\n",
-            "type create 'struct ring {",
+            "type create 'struct ring { /* 0x0 */ int head; /**< next /* in * / ring */ /* 0x4 */ int tail; ",
             "Box<int,char> box;",
             "'int(Box<int,char> *b, int n)'",
             "'int(int x, int y)'", // IDA 9.5 drops the names of a prototype without one
