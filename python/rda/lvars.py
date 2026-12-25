@@ -4,29 +4,30 @@ or retyping one decompiles the function again, so the next `dec` shows it.
 An argument's name and type are its function's prototype's too, so the
 callers' C and `fn get` show them."""
 
+import contextlib
 import difflib
 import re
 
 import ida_hexrays
 import ida_typeinf
 
-from . import err, fmt, names, target
+from . import ctx, err, fmt, names, target
 from .decomp import changed, decompile
 from .edit import point
 from .ltypes import parse_type
 from .registry import command
 
 
-def _location(lv) -> str | None:
+def _location(lv, width: int = 0) -> str | None:
     """Its register or place on the stack; `xmm0:rdi`, the registers of one
-    in several (a structure passed so)."""
-    loc = lv.location
+    in several (a structure passed so). `width`: as if it had that one."""
+    loc, width = lv.location, width or lv.width
     if loc.is_stkoff():
         return f"stack {fmt.hx(loc.stkoff())}"
     if loc.is_reg1():
-        return _register(loc.reg1(), lv.width)
+        return _register(loc.reg1(), width)
     if loc.is_reg2():
-        return ":".join(_register(r, lv.width // 2) for r in (loc.reg1(), loc.reg2()))
+        return ":".join(_register(r, width // 2) for r in (loc.reg1(), loc.reg2()))
     if loc.is_scattered():
         parts = [(p, p.size) for p in loc.scattered()]
         return ":".join(_register(p.reg1(), n) if p.is_reg1() else f"stack {fmt.hx(p.stkoff())}" for p, n in parts)
@@ -64,6 +65,10 @@ def _find(cf, var: str):
     lvars = cf.get_lvars()
     for i, lv in enumerate(lvars):
         if lv.name == var or ("@" in var and locator(lv) == var):
+            return i, lv
+    place, _, first = var.rpartition("@")
+    for i, lv in enumerate(lvars) if place else ():  # `ecx@…` is `rcx@…` too: a type of another size gives it that name
+        if fmt.addr(lv.defea) == first and place in {_location(lv, width) for width in (1, 2, 4, 8, 16, 32)}:
             return i, lv
     args = list(cf.argidx)
     if (m := re.fullmatch(r"a([1-9]\d*)", var)) is not None and int(m[1]) <= len(args):
@@ -130,6 +135,7 @@ def lvar_retype(args: dict) -> dict:
     tif = parse_type(decl)
     cf = decompile(f)
     i, lv = _find(cf, var)
+    where = locator(lv)
     info = ida_hexrays.lvar_saved_info_t()
     info.ll = lv
     info.type = ida_typeinf.tinfo_t(tif)
@@ -139,8 +145,23 @@ def lvar_retype(args: dict) -> dict:
     if not ida_hexrays.modify_user_lvar_info(f, ida_hexrays.MLI_TYPE, info):
         raise err.Err("rejected", f"Hex-Rays would not make {var} a {decl}")
     changed(f)
-    i, lv = _find(decompile(f), var)
-    return {"data": _row(lv, i)}
+    return {"data": _now(f, cf, i, where, var, decl)}
+
+
+def _now(f: int, was, i: int, where: str, var: str, decl: str) -> dict:
+    """The variable, number `i` in the C that `was`, as it is with its new
+    type: Hex-Rays may call it something else now (`i`, no longer an index)."""
+    cf = decompile(f)
+    if i in (args := list(was.argidx)):
+        n = args.index(i)
+        if n < len(now := list(cf.argidx)):
+            return _row(cf.get_lvars()[now[n]], now[n])
+    else:
+        with contextlib.suppress(err.Err):
+            i, lv = _find(cf, where)
+            return _row(lv, i)
+    ctx.note(f"{var} is a {decl} now, and the C has no variable at its place: `rda dec` shows what became of it")
+    return fmt.row({"name": var, "type": decl})
 
 
 @command("lvar_cmt")

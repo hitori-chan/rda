@@ -1003,6 +1003,28 @@ fn a_patch_over_two_segments_is_exported_to_both() {
     assert!(std::fs::read(e.work().join("out")).unwrap() == want);
 }
 
+/// A variable is found where it lives, whatever type it has since: Hex-Rays
+/// calls it something else, or the register by another name.
+#[test]
+fn a_variable_of_another_type_is_the_same_one() {
+    let e = Env::new(&["patched", "walks_aarch64.o"]);
+    e.obj("open walks_aarch64.o");
+    let v = e.obj("lvar retype words i int");
+    assert_eq!(v["type"], "int", "{v}");
+
+    e.obj("open patched");
+    e.ok("use patched");
+    e.ok("lvar rename total v5 cursor");
+    e.ok("lvar cmt total cursor 'walks it'");
+    e.ok("lvar retype total cursor 'unsigned int'");
+    let c = e.ok("dec total");
+    e.ok("export --out work");
+    e.ok("undo -n 3");
+    assert!(!e.ok("dec total").contains("cursor"));
+    e.ok("batch work");
+    assert_eq!(e.ok("dec total"), c);
+}
+
 /// IDA names and types some by itself: `main`, by the code that calls it; a
 /// C++ method's parameters, by its name. Neither goes with the bytes.
 #[test]
