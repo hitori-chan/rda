@@ -40,7 +40,7 @@ $RDA close                      # stops its IDA process
 
 ```sh
 cargo test                       # everything, 1 to 2 minutes
-cargo test --test e2e store::    # one module
+cargo test --test e2e store::    # one subject
 ./dev.sh check                   # all that needs no IDA: formats, lints, unit, file and docs tests
 ```
 
@@ -56,15 +56,15 @@ GitHub runs `./dev.sh check` on each push to `main` and each pull
 request. The e2e tests need IDA, so run those yourself: without IDA,
 ida-nexus, BinDiff or `llvm-mc` they fail. Their harness,
 `tests/e2e/main.rs`, gives each test a workspace and directories of its
-own. A fixture's source says how it was built. One module per area:
+own. A fixture's source says how it was built. One file per subject:
 
-| Module | Covers |
+| Subject | Covers |
 |---|---|
 | `basics` | lists, code, data, search, `py`, formats, errors; reopening; a busy process, one without its database's root node |
 | `code` | AArch64 calls and strings, an offset from any pointer (x86, ARM), pointer slots, imports, `patch asm`, `fn mem`, `dec --mba`, call arguments, member references, where functions end (Linux, Windows), object files, strings, the `execs` pass |
 | `cxx` | classes, virtual calls, calls across images, dispatch tables, thinned kexts |
 | `objc`, `golang` | Objective-C sends; a Go program |
-| `writes` | every write, its undo and its export |
+| `write` | every write, its undo and its export |
 | `firmware` | fold rules, tables of records, switches, raw images |
 | `diff` | two builds compared, `export --for`, `diff images` |
 | `worker` | starts, idle exits, closes, waits, interrupts; what is cached and when it is dropped |

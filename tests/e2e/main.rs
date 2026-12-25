@@ -21,7 +21,7 @@ mod golang;
 mod objc;
 mod store;
 mod worker;
-mod writes;
+mod write;
 
 /// A command line: one string, split as `rda batch` splits a line, or its
 /// words (one computed in the test).

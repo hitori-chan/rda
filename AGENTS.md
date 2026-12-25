@@ -59,7 +59,7 @@ The commonest; [IDA notes](docs/IDA.md) has the rest.
 
 ## Before you commit
 
-1. `./dev.sh check` and `cargo test` pass. While working, run the module
+1. `./dev.sh check` and `cargo test` pass. While working, run the subject
    you changed: `cargo test --test e2e code::`.
 2. The change follows [Commits and
    versions](CONTRIBUTING.md#commits-and-versions): one logical change,
