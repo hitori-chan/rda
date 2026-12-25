@@ -101,6 +101,9 @@ class Words(unittest.TestCase):
             ("struct A : public Box, ns::Q { int a; };", ["int", "public", "Box", "ns::Q"]),
             ("struct A { Ring<Box *> r; `ns::B` b; };", ["Ring<Box *>", "ns::B"]),
             ("#define T Box\nstruct A { T t; };", ["T", "define", "Box"]),
+            ("struct A { Box (__cdecl *f)(Box b, int (*g)(Box)); Box __unaligned *p; };", []),
+            ("typedef void F(Box b); struct A { void (*f)(Box x); Box __x; };", ["typedef", "void", "F", "Box"]),
+            ("struct A { const Box (b); int (*f)(Box), n; Box last; };", ["const", "Box"]),
         ]:
             got = [n for n in cnames.by_value(text) if n not in ("struct", "A")]
             self.assertEqual(sorted(got), sorted(want), text)

@@ -148,19 +148,42 @@ def types_in(decl: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-_VALUE = re.compile(r"\s*(?:(?:const|volatile)\b\s*)*+(?:[\w`$]|\(\s*[^*&\s])")  # behind a type: what has its size
+_ASIDE_OF_TYPE = (  # what says no more of a type's size
+    r"(?:\b(?:const|volatile|restrict|__(?:unaligned|restrict|ptr32|ptr64|far|near|high|noreturn|cdecl|stdcall|fastcall"
+    r"|thiscall|vectorcall|pascal|usercall|userpurge|golang|swiftcall|swiftasync))\b\s*)*+"
+)
+_VALUE = re.compile(rf"\s*{_ASIDE_OF_TYPE}(?:[\w`$]|\(\s*{_ASIDE_OF_TYPE}[^*&\s])")  # behind a type: what has its size
+_FUNCTION = re.compile(r"\)\s*\(|(?:(?<![\w$])([\w$]+)\s+|[`>*&]\s*)(?:[\w$]+|`[^`\n]*`)\s*\(")  # up to its parameters
+_NO_TYPE = {"const", "volatile", "struct", "union", "enum", "class", "typedef"}
 _BASES = re.compile(r"(?<!:):(?!:)([^:{};]*(?:::[^:{};]*)*)\{")
 
 
 def by_value(text: str) -> list[str]:
     """The names in C text that may be those of a member's type, or a
-    base's: not what is pointed to. All in a `#define`."""
-    code = uncommented(text)
+    base's: not what is pointed to, or a function's parameter. All in a
+    `#define`."""
+    code = _without_parameters(uncommented(text))
     lines = " ".join(m[0] for m in _ASIDE.finditer(text) if m["comment"] and m[0].lstrip().startswith("#"))
     out = [bare(code[a:b]) for kind, a, b in _tokens(code) if kind != "comment" and _VALUE.match(code, b)]
     return list(dict.fromkeys(out + words(" ".join(_BASES.findall(code))) + words(lines.replace("#", " "))))
 
 
+def _without_parameters(code: str) -> str:
+    out, last = [], 0
+    for m in _FUNCTION.finditer(code):
+        if m.start() < last or m[1] in _NO_TYPE:
+            continue
+        at, depth = m.end(), 1
+        while depth and (p := _PARENS.search(code, at)) is not None:
+            depth, at = depth + (1 if p[0] == "(" else -1), p.end()
+        if depth:
+            break
+        out.append(code[last : m.end()])
+        last = at - 1
+    return "".join(out) + code[last:]
+
+
+_PARENS = re.compile(r"[()]")
 _PRAGMA = re.compile(r'_Pragma\s*\(\s*"((?:[^"\\]|\\.)*)"\s*\)')
 
 

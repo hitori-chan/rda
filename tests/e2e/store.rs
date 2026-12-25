@@ -1066,8 +1066,8 @@ fn types_within_types_come_back() {
     ] {
         e.fails(&["type", "create", one], 1, &[says]);
     }
-    let by_name = "struct Not { int Hs; Hs const *p; void (*f)(Hs); };";
-    assert_eq!(make(by_name), ["Not 24 -"]);
+    let by_name = "struct Not { int Hs; Hs const *p; void (*f)(Hs); Hs (__cdecl *g)(int); };";
+    assert_eq!(make(by_name), ["Not 32 -"]);
     e.fails("lvar retype main v3 Hs", 2, &["'Hs' has no size"]);
     e.fails("lvar retype main v3 void", 2, &["'void' has no size"]);
     assert_eq!(
