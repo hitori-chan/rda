@@ -1,8 +1,9 @@
 #!/bin/sh
-# The checks before a commit, and a release.
+# The checks before a commit, a release, and the binary it comes with.
 #
 #   ./scripts/dev.sh check           all that needs no IDA: formats, lints, the unit, file and docs tests
 #   ./scripts/dev.sh release X.Y.Z   the version in every file that has it, checked, committed and tagged
+#   ./scripts/dev.sh dist            the release's Linux binary, in target/dist; it wants musl-gcc and jq
 #
 # The whole suite needs IDA: run `cargo test` before a release.
 set -eu
@@ -59,8 +60,34 @@ release() {
     git log --oneline --decorate -1
 }
 
+# The binary links no library of the system's. The archive has the licences
+# of the crates in it.
+dist() {
+    triple=x86_64-unknown-linux-musl
+    built=${CARGO_TARGET_DIR:-target}
+    out=$built/dist
+    cargo build -q --release --locked --target $triple
+    rm -rf "$out"
+    mkdir -p "$out/rda/licenses"
+    cp "$built/$triple/release/rda" LICENSE LICENSE-EXCEPTION "$out/rda"
+    cargo metadata -q --format-version 1 --locked --filter-platform $triple |
+        jq -r '.packages[] | select(.source) | "\(.name)-\(.version) \(.manifest_path)"' |
+        while read -r crate manifest; do
+            to=$(realpath -m "$out/rda/licenses/$crate")
+            mkdir "$to"
+            (cd "${manifest%/*}" && find . -maxdepth 2 -type f -regextype posix-extended \
+                -iregex '.*/(licen[cs]e|unlicense|copying|copyright|notice)[^/]*' \
+                -exec cp --parents -t "$to" {} +)
+            [ -n "$(ls "$to")" ] || cp "$manifest" "$to"  # it names its licence only
+        done
+    tar -C "$out" --sort=name --owner=0 --group=0 --numeric-owner -czf "$out/rda-$triple.tar.gz" rda
+    "$out/rda/rda" --version
+    ls -l "$out/rda-$triple.tar.gz"
+}
+
 case ${1-} in
 check) check ;;
 release) release "${2:?the version}" ;;
-*) sed -n '2,7s/^# \{0,1\}//p' scripts/dev.sh; exit 2 ;;
+dist) dist ;;
+*) sed -n '2,8s/^# \{0,1\}//p' scripts/dev.sh; exit 2 ;;
 esac

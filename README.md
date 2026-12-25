@@ -10,7 +10,7 @@
 [![Platform:
 Linux](https://img.shields.io/badge/platform-Linux-555?style=flat-square)](docs/INSTALL.md)
 [![Rust
-1.101+](https://img.shields.io/badge/Rust-1.101+-b7410e?style=flat-square)](docs/INSTALL.md#build-and-install)
+1.101+](https://img.shields.io/badge/Rust-1.101+-b7410e?style=flat-square)](docs/INSTALL.md#build-it)
 [![License:
 GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-1baf7a?style=flat-square)](LICENSE)
 
@@ -66,16 +66,22 @@ IDA's GUI.
 
 ## Installation
 
-rda needs Linux, IDA Pro 9.5 with the Hex-Rays decompiler, and Rust to
-build it ([Requirements](docs/INSTALL.md#requirements)). [Set up
-idalib](docs/INSTALL.md#set-up-idalib), IDA as a library, first. Then:
+rda needs Linux and IDA Pro 9.5 with the Hex-Rays decompiler
+([Requirements](docs/INSTALL.md#requirements)). [Set up
+idalib](docs/INSTALL.md#set-up-idalib), IDA as a library, first. The
+binary of the [latest
+release](https://github.com/hitori-chan/rda/releases/latest) is for
+x86-64:
 
 ```sh
 uv tool install ida-nexus==0.15.0   # starts and finds the IDA processes
-git clone https://github.com/hitori-chan/rda && cd rda
-cargo install --path . --locked
+mkdir -p ~/.local/bin
+curl -fL https://github.com/hitori-chan/rda/releases/latest/download/rda-x86_64-unknown-linux-musl.tar.gz |
+  tar -xz -C ~/.local/bin --strip-components=1 rda/rda
 rda doctor                          # checks the setup
 ```
+
+Or [build it](docs/INSTALL.md#build-it) with Rust.
 
 ## Quick start
 

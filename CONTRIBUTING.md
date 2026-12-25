@@ -187,7 +187,8 @@ A change that breaks one needs a reason in
   | `docs/RESEARCH.md` | what was measured |
   | `docs/img/` | the pictures, and the data and script that draw them |
 
-- Pages say what is true now. What changed is in git's history.
+- Pages say what is true now. What changed is in the releases' text and
+  git's history.
 - Plain sentences, a table for options and fields, examples with real
   output. Numbers are measured, with their date when they may change;
   another project's figures say whose they are.
@@ -211,6 +212,9 @@ A change that breaks one needs a reason in
   [Commands](docs/COMMANDS.md). `./scripts/dev.sh release X.Y.Z` puts
   the version in each file that has it, checks, commits and tags it
   `vX.Y.Z`: push with `git push --follow-tags`.
+- The pushed tag makes a draft release on GitHub with the Linux binary
+  (`./scripts/dev.sh dist` builds the same here). Write in it what a
+  user notices, then publish it.
 - A new ida-nexus release goes in `nexus::VERSION` and the docs together;
   a new protocol in `nexus::PROTOCOL`.
 

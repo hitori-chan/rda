@@ -328,7 +328,7 @@ pub fn local_time(t: std::time::SystemTime) -> String {
     let secs = t
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    let secs = libc::time_t::try_from(secs).unwrap_or(0);
+    let secs = i64::try_from(secs).unwrap_or(0);
     // SAFETY: localtime_r fills the tm it is given from a valid time_t.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     if unsafe { libc::localtime_r(&secs, &mut tm) }.is_null() {

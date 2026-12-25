@@ -1,0 +1,36 @@
+# A pushed tag vX.Y.Z makes a draft release with the Linux binary. Write what
+# changed, then publish it.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the tag is the version
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - name: the Rust that Cargo.toml asks for, and musl
+        run: |
+          rust=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$rust" --profile minimal --target x86_64-unknown-linux-musl
+          rustup default "$rust"
+          sudo apt-get update -q
+          sudo apt-get install -qy musl-tools
+      - run: ./scripts/dev.sh dist
+      - name: a draft of the release
+        run: >
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag
+          --title "rda ${GITHUB_REF_NAME#v}" --notes ""
+          target/dist/rda-x86_64-unknown-linux-musl.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

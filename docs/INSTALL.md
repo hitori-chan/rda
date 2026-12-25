@@ -4,7 +4,8 @@ rda runs on Linux, with IDA Pro 9.5.
 
 - [Requirements](#requirements)
 - [Set up idalib](#set-up-idalib)
-- [Build and install](#build-and-install)
+- [Install the binary](#install-the-binary)
+- [Build it](#build-it)
 - [Check the setup](#check-the-setup)
 - [IDA's GUI](#idas-gui)
 - [BinDiff and llvm-mc](#bindiff-and-llvm-mc)
@@ -17,7 +18,7 @@ rda runs on Linux, with IDA Pro 9.5.
 |---|---|---|
 | [IDA Pro](https://hex-rays.com/ida-pro) with Hex-Rays | 9.5 | everything; idalib runs the headless IDA processes |
 | [ida-nexus](https://github.com/HexRaysSA/ida-nexus) | 0.15.0 (protocol 11) | starting and finding the IDA processes; needs Python 3.11 or later |
-| [Rust](https://rustup.rs) | 1.101 or later | building rda |
+| [Rust](https://rustup.rs) | 1.101 or later | building rda, if you do |
 | [BinDiff](https://github.com/google/bindiff) and [BinExport](https://github.com/google/binexport) | built for IDA 9.5 | `diff prog`, `diff addr` and `export --for` only |
 | [LLVM](https://llvm.org)'s `llvm-mc` | 19 or later | `patch asm` on AArch64 only |
 
@@ -37,15 +38,30 @@ IDA is. Do this first.
    refuses to run
    (`License not yet accepted, cannot run in batch mode`).
 
-## Build and install
+## Install the binary
+
+Each [release](https://github.com/hitori-chan/rda/releases) has one for
+x86-64. It needs no library of the system's, so it runs on any
+distribution:
 
 ```sh
 uv tool install ida-nexus==0.15.0     # or: pipx install ida-nexus==0.15.0
+mkdir -p ~/.local/bin                 # a directory on your PATH
+curl -fL https://github.com/hitori-chan/rda/releases/latest/download/rda-x86_64-unknown-linux-musl.tar.gz |
+  tar -xz -C ~/.local/bin --strip-components=1 rda/rda
+```
+
+`ida-nexus` must be on `PATH`. rda is one file: it carries its Python
+package.
+
+## Build it
+
+For the newest commit, with ida-nexus installed as above:
+
+```sh
 git clone https://github.com/hitori-chan/rda && cd rda
 cargo install --path . --locked       # into ~/.cargo/bin
 ```
-
-`ida-nexus` must be on `PATH`. The binary carries rda's Python package.
 
 ## Check the setup
 
@@ -101,7 +117,7 @@ rda looks for `bindiff` and `llvm-mc` on `PATH`, and for BinExport in
 
 ## Upgrade
 
-Update the checkout, then run `cargo install --path . --locked` again.
+Install it again, the same way.
 
 When the new rda needs a new ida-nexus, first close what `rda status`
 lists (`rda -d NAME close`): it can't reach an IDA that runs the old one.
@@ -117,7 +133,7 @@ close`). Then:
 
 ```sh
 rda gui uninstall
-cargo uninstall rda
+rm ~/.local/bin/rda                   # or, if you built it: cargo uninstall rda
 uv tool uninstall ida-nexus           # unless something else uses it
 ```
 

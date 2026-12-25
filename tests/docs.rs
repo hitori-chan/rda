@@ -186,7 +186,7 @@ fn commands_and_options_are_documented() {
     }
     assert!(bad.is_empty(), "not in Commands or Syntax: {bad:#?}");
     // and none that isn't there: other programs' are few
-    let others = ["--locked", "--path", "--managed"].map(String::from);
+    let others = ["--locked", "--path", "--managed", "--strip-components"].map(String::from);
     for p in [
         "README.md",
         "docs/USAGE.md",
