@@ -391,8 +391,12 @@ fn csv_cell(v: &Json, d: char) -> String {
             .join(";"),
         other => json_str(other),
     };
-    // RFC 4180: quote when the cell holds the delimiter, a quote, or a
-    // newline; double any embedded quotes.
+    csv_text(s, d)
+}
+
+/// RFC 4180: in quotes when it holds the delimiter, a quote or a newline,
+/// the quotes in it doubled.
+fn csv_text(s: String, d: char) -> String {
     if s.contains(d) || s.contains('"') || s.contains('\n') || s.contains('\r') {
         format!("\"{}\"", s.replace('"', "\"\""))
     } else {
@@ -584,7 +588,8 @@ fn render_delimited(rows: &[Json], d: char) -> String {
         return String::new();
     }
     let sep = d.to_string();
-    let mut out = keys.join(&sep);
+    let head: Vec<String> = keys.iter().map(|k| csv_text(k.clone(), d)).collect();
+    let mut out = head.join(&sep);
     out.push('\n');
     let cell = |out: &mut String, v: Option<&Json>| match v {
         None => {}
@@ -1059,6 +1064,9 @@ mod tests {
         let out = render(&rows, Format::Tsv).unwrap();
         let line = out.lines().nth(1).unwrap();
         assert_eq!(line, "\"x\ty\"\tplain");
+        // a script's own column names too
+        let out = render(&[json!({"a,b": 1, "c\"d": 2})], Format::Csv).unwrap();
+        assert_eq!(out, "\"a,b\",\"c\"\"d\"\n1,2\n");
         // a list: its items joined by `;`
         let out = render(&[json!({"tags": ["entry", "auth"]})], Format::Csv).unwrap();
         assert_eq!(out, "tags\nentry;auth\n");
