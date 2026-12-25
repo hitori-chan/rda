@@ -129,8 +129,14 @@ def _exact(t: str, widen: bool = False) -> int | None:
         return _string(t)
     if _NEGATIVE.match(t) and int(t) >= -(1 << 63):
         return _address(int(t) & ((1 << 64) - 1), t, widen)
-    if _HEX.match(t) and ida_name.get_name_ea(ida_idaapi.BADADDR, t) == ida_idaapi.BADADDR:
-        return _address(int(t, 16), t, widen)
+    if _HEX.match(t):
+        named, v = ida_name.get_name_ea(ida_idaapi.BADADDR, t), int(t, 16)
+        if named == ida_idaapi.BADADDR:
+            return _address(v, t, widen)
+        if t == fmt.addr(v) and ida.mapped(v):  # as rda prints one, in an export too
+            if named != v:
+                ctx.note(f"took the address {t}, not the symbol of that name at {fmt.addr(named)}")
+            return v
     m = _GHIDRA.match(t)
     if m:
         return _address(int(m.group(1), 16), t)

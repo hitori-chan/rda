@@ -778,6 +778,31 @@ fn an_instruction_reads_and_writes() {
     }
 }
 
+/// An address as rda prints it is that address, also where a symbol has it
+/// for its name: a line of an export must not rename another function.
+#[test]
+fn a_symbol_named_like_an_address() {
+    let e = Env::new(&["flash.bin"]);
+    e.obj("open flash.bin --processor arm:ARMv7-M --base 0xc0000000");
+    let rows = e.rows("fn ls");
+    let (a, b) = (pick(&rows[0], "address"), pick(&rows[1], "address"));
+    assert!(a.starts_with("c00000"), "{a}");
+    e.ok(&["sym", "rename", &b, &a]);
+    let o = e.run(&["fn", "get", &a, "--fields", "address", "-o", "ids"]);
+    assert_eq!(o.out.trim(), a);
+    let note = format!("took the address {a}, not the symbol of that name at {b}");
+    has(&o.err, &[&note]);
+    // as a name it is found by what isn't an address
+    assert_eq!(pick(&e.rows(&["sym", "ls", &a])[0], "address"), b);
+    e.ok(&["sym", "rename", &a, "first"]);
+    assert_eq!(pick(&e.obj("fn get first"), "address"), a);
+    e.ok("export --out notes.rda");
+    e.ok("undo");
+    e.ok("batch notes.rda");
+    assert_eq!(pick(&e.obj("fn get first"), "address"), a);
+    assert_eq!(pick(&e.obj(&["fn", "get", &b]), "name"), a);
+}
+
 /// flash.bin: an address from a literal pool, and what lies among the code
 /// but isn't any, in an image of one segment.
 #[test]

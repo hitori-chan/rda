@@ -43,7 +43,7 @@ Anywhere a command takes ADDR or FUNC:
 
 | Form | Example |
 |---|---|
-| hex | `fffffe0007c4e0b0`, `0x401000`, `1000` (bare: digits, or 6+ hex digits) |
+| hex | `fffffe0007c4e0b0`, `0x401000`, `1000` (bare: digits, or 6+ hex digits). As rda prints one, it is always the address, whatever has that name |
 | a name as rda prints it | `AGXFirmware::bootFirmware`, `Foo::vtable` |
 | any of these plus or minus an offset | `main+0x2c`, `AGXFoo::vtable+0x10`, `main-8` (no `0x`: decimal) |
 | an overload, by its parameters | `OSObject::release(int)`, `OSObject::release()` |
