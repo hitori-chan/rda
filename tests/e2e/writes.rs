@@ -431,6 +431,18 @@ fn a_patch_reads_no_code_past_its_jump() {
     assert_eq!((code(), e.obj("fn get 0x2080")), (before, stub));
 }
 
+/// What Hex-Rays guessed of a function is no one's prototype: it goes with
+/// the code it came from.
+#[test]
+fn a_guessed_prototype_goes_with_the_code_a_patch_replaced() {
+    let e = Env::new(&["shapes"]);
+    e.obj("open shapes");
+    has(&e.ok("dec 0x2110"), &["(unsigned __int64 a1)"]);
+    e.ok("patch bytes 0x2110 b801000000c3");
+    let c = e.ok("dec 0x2110");
+    assert!(c.contains("return 1;") && !c.contains("a1"), "{c}");
+}
+
 #[test]
 fn code_a_patch_took_away_comes_back() {
     let e = Env::new(&["hello2", "ends", "empty_base"]);

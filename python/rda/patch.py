@@ -236,7 +236,8 @@ def _new_start(start: int, after: int) -> None:
         if ida_bytes.has_name(ida_bytes.get_flags(ea))
     ]
     t = ida_typeinf.tinfo_t()
-    typed = ida_nalt.get_tinfo(t, start)
+    typed = not _guessed(start) and ida_nalt.get_tinfo(t, start)  # a guess was from the code before
+    sure = ida_typeinf.TINFO_DEFINITE if ida_nalt.is_userti(start) else ida_typeinf.TINFO_GUESSED
     said = {rep: c for rep in (False, True) if (c := ida_funcs.get_func_cmt_ea(start, rep))}
     more = ida.func_start(after) == start  # else `after` may be the next function's
     if more:
@@ -248,7 +249,7 @@ def _new_start(start: int, after: int) -> None:
     if ida.func_start(start) != start:
         ida_funcs.add_func(start, end)
         if typed:
-            ida_typeinf.apply_tinfo(start, t, ida_typeinf.TINFO_DEFINITE)
+            ida_typeinf.apply_tinfo(start, t, sure)
         for rep, c in said.items():
             ida_funcs.set_func_cmt_ea(start, c, rep)
     if any((ida_name.get_name(ea), ida_name.is_public_name(ea)) != (name, public) for ea, name, public in named):
