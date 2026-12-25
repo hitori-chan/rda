@@ -105,12 +105,12 @@ impl Filter {
         })
     }
 
-    /// The same for `field =~ RE`, if Python's `re` reads RE as the `regex`
-    /// crate does.
+    /// The same for `field =~ RE`, as Python's `re` reads what the `regex`
+    /// crate does in RE; None: not known.
     #[must_use]
     pub fn regex_for(&self, field: &str) -> Option<(String, bool)> {
         self.pushed(field, |test| match test {
-            Test::Matches(re) if python_reads(re.as_str()) => Some((re.as_str().to_string(), true)),
+            Test::Matches(re) => for_python(re.as_str()),
             _ => None,
         })
     }
@@ -649,12 +649,17 @@ fn compile(re: &str) -> Result<Regex> {
         .map_err(|e| Error::FilterInvalid(format!("bad regular expression: {e}")))
 }
 
-/// Python's `re` reads the expression (a good one) as the `regex` crate does.
-/// What isn't known to be the same isn't.
-fn python_reads(re: &str) -> bool {
+/// Text with a character that Python's `\w`, `\s` and `\b` may take otherwise
+/// (`²` is a word's there, an accent alone isn't, and FS to US are spaces).
+const READ_OTHERWISE: &str = r"[^\x00-\x1b\x20-\x7f]";
+
+/// The expression (a good one) for Python's `re`, and whether it matches just
+/// what the `regex` crate does, not more. None: what isn't known to be the same.
+fn for_python(re: &str) -> Option<(String, bool)> {
     let b = re.as_bytes();
     // Python repeats no anchor, and nothing twice (`a++` is possessive)
     let repeats = |at: usize| matches!(b.get(at), Some(b'*' | b'+' | b'?' | b'{'));
+    let (mut out, mut copied, mut same) = (String::with_capacity(re.len()), 0, true);
     let mut in_class = false;
     let mut i = 0;
     while let Some(&c) = b.get(i) {
@@ -663,52 +668,63 @@ fn python_reads(re: &str) -> bool {
         match c {
             b'\\' => {
                 i += 1;
-                let same = match next {
+                let known = match next {
                     b'b' | b'B' => !in_class && !repeats(i),
                     b'<' | b'>' => false,
                     _ => b"dDwWsSnrt".contains(&next) || next.is_ascii_punctuation(),
                 };
-                if !same {
-                    return false;
+                if !known {
+                    return None;
                 }
+                same &= !b"bBwWsS".contains(&next);
             }
             b']' => in_class = false,
-            b'[' if in_class => return false,
-            b'&' | b'-' | b'~' if in_class && next == c => return false,
+            b'[' if in_class => return None,
+            b'&' | b'-' | b'~' if in_class && next == c => return None,
             _ if in_class => {}
             b'[' => {
                 in_class = true;
                 i += usize::from(next == b'^');
                 if b.get(i) == Some(&b']') {
-                    return false;
+                    return None;
                 }
             }
             b'(' if next == b'?' => {
                 if b.get(i + 1) != Some(&b':') {
-                    return false;
+                    return None;
                 }
                 i += 2;
             }
-            b'^' | b'$' if repeats(i) => return false,
+            b'^' | b'$' if repeats(i) => return None,
+            // Python's `$` is before a last newline too
+            b'$' => {
+                out.push_str(&re[copied..i - 1]);
+                out.push_str(r"\Z");
+                copied = i;
+            }
             b'*' | b'+' | b'?' | b'{' => {
                 if c == b'{' {
                     // `{ 2 }` is a count here, and text in Python
                     let count = |b: &&u8| b.is_ascii_digit() || **b == b',';
                     i += b[i..].iter().take_while(count).count();
                     if b.get(i) != Some(&b'}') {
-                        return false;
+                        return None;
                     }
                     i += 1;
                 }
                 i += usize::from(b.get(i) == Some(&b'?'));
                 if repeats(i) {
-                    return false;
+                    return None;
                 }
             }
             _ => {}
         }
     }
-    true
+    out.push_str(&re[copied..]);
+    if !same {
+        out = format!("{out}|{READ_OTHERWISE}");
+    }
+    Some((out, same))
 }
 
 #[cfg(test)]
@@ -767,11 +783,11 @@ mod tests {
     #[test]
     fn only_a_regex_python_reads_alike_is_pushed() {
         for (p, plain) in [
-            ("^sub_[0-9a-f]+$", true),
-            (r"init|exit\b", true),
+            ("^sub_[0-9a-f]+", true),
+            (r"init|exit\.", true),
             (r"\-\[Foo .*\]", true),
             ("(?:a|b)+?", true),
-            ("[^_]+$", true),
+            ("[^_$]+", true),
             (r"\p{Lu}init", false),
             ("(?<n>x)", false),
             ("(?i)x", false),
@@ -783,11 +799,20 @@ mod tests {
             (r"\x{41}", false),
         ] {
             let f = Filter::parse(&format!("name =~ '{p}'")).unwrap();
-            assert_eq!(
-                f.regex_for("name").is_some_and(|(_, all)| all),
-                plain,
-                "{p}"
-            );
+            let want = plain.then(|| (p.to_string(), true));
+            assert_eq!(f.regex_for("name"), want, "{p}");
+        }
+        // a `$` that Python has before a last newline too, and classes that
+        // hold other characters there: text with one of those passes
+        for (p, python, whole) in [
+            ("^a$|b$", r"^a\Z|b\Z", true),
+            (r"a\$[$]", r"a\$[$]", true),
+            (r"\w+$", r"\w+\Z|[^\x00-\x1b\x20-\x7f]", false),
+            (r"[^\s]|\bx", r"[^\s]|\bx|[^\x00-\x1b\x20-\x7f]", false),
+            (r"\\w\d", r"\\w\d", true),
+        ] {
+            let f = Filter::matching("name", p).unwrap();
+            assert_eq!(f.regex_for("name"), Some((python.into(), whole)), "{p}");
         }
     }
 

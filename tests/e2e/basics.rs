@@ -48,6 +48,9 @@ fn elf_lists_and_code() {
         2,
         &["an empty alternative matches every name"],
     );
+    // `$` is the end of the text, not the line's: "%s: %d\n" has more
+    assert_eq!(e.ok("str ls '%d$' --count").trim(), "0");
+    assert_eq!(e.ok("str ls '%d\\s$' --count").trim(), "1");
     // so does a `~` in a filter
     has(
         &e.run("fn ls -f \"name ~ 'ma(in|ain)' AND size > 1\"").err,
