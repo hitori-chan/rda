@@ -8,7 +8,7 @@ use std::process::Command;
 
 use regex::Regex;
 
-const PAGES: &[&str] = &["README.md", "CONTRIBUTING.md", "AGENTS.md"];
+const PAGES: &[&str] = &["README.md", "CONTRIBUTING.md", "AGENTS.md", "SECURITY.md"];
 
 fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))

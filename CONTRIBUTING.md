@@ -39,7 +39,7 @@ $RDA close                      # stops its IDA process
 ## Test
 
 ```sh
-cargo test                       # everything, 1 to 2 minutes
+cargo test                       # everything, a few minutes
 cargo test --test e2e store::    # one subject
 ./dev.sh check                   # all that needs no IDA: formats, lints, unit, file and docs tests
 ```
@@ -174,6 +174,7 @@ A change that breaks one needs a reason in
   | Page | Holds |
   |---|---|
   | `README.md` | what rda is and how to start |
+  | `SECURITY.md` | what to report privately, and what runs with the user's rights |
   | `docs/INSTALL.md` | requirements, packages, the GUI plugin, upgrading |
   | `docs/GUIDE.md` | reverse engineering by task |
   | `docs/USAGE.md` | databases, IDA processes, failures, settings |

@@ -1,0 +1,34 @@
+name: Bug
+description: A wrong answer, a crash, a hang or an unclear error
+labels: [bug]
+body:
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and output
+      description: The commands, and all that rda printed.
+      render: console
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: For a wrong answer, how you know the right one, such as the source, objdump or IDA's own window.
+    validations:
+      required: true
+  - type: textarea
+    id: binary
+    attributes:
+      label: The binary
+      description: Its processor, format and compiler, as `rda info` has them. A small program that shows the same helps most. Attach only what you may share.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: rda doctor
+      description: All that `rda doctor` prints; it has the versions. Take out what you don't want to be public, such as your user name in a path.
+      render: text
+    validations:
+      required: true

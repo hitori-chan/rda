@@ -4,6 +4,7 @@
 
 **IDA from the command line**
 
+[![check](https://img.shields.io/github/actions/workflow/status/hitori-chan/rda/check.yml?branch=main&style=flat-square&label=check)](https://github.com/hitori-chan/rda/actions/workflows/check.yml)
 [![IDA Pro
 9.5](https://img.shields.io/badge/IDA_Pro-9.5-2a78d6?style=flat-square)](docs/INSTALL.md#requirements)
 [![Platform:

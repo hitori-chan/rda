@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Common mistakes
+    url: https://github.com/hitori-chan/rda/blob/main/docs/GUIDE.md#common-mistakes
+    about: What goes wrong most often, and the command that works
+  - name: A security flaw
+    url: https://github.com/hitori-chan/rda/security/policy
+    about: What to report privately, and how
