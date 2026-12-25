@@ -163,6 +163,7 @@ fn sweep(
             ));
             continue;
         }
+        let seen = open::saved_at(idb);
         if !force && !dry_run {
             session::note(
                 app.cli.quiet,
@@ -215,7 +216,7 @@ fn sweep(
             }
         } else {
             // it may have been opened since the list was made
-            let _claim = match open::free(idb) {
+            let _claim = match open::still_free(idb, seen) {
                 Ok(c) => c,
                 Err(e) => {
                     kept.push(format!("kept {name} ({why}): {e}"));

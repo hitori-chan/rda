@@ -3,7 +3,7 @@
 //! libraries).
 
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use serde_json::{Value as Json, json};
 
@@ -728,6 +728,25 @@ pub fn free(idb: &Path) -> Result<nexus::Claim> {
     Ok(claim)
 }
 
+/// The claim to delete a database that was looked into: [`free`], refused
+/// also if another command has saved it since (`seen`: [`saved_at`] then).
+pub fn still_free(idb: &Path, seen: Option<SystemTime>) -> Result<nexus::Claim> {
+    let claim = free(idb)?;
+    if saved_at(idb) != seen {
+        return Err(Error::Usage(format!(
+            "another command has saved {} since rda looked into it: try again",
+            idb.display()
+        )));
+    }
+    Ok(claim)
+}
+
+/// When a database was last saved.
+#[must_use]
+pub fn saved_at(idb: &Path) -> Option<SystemTime> {
+    std::fs::metadata(idb).and_then(|m| m.modified()).ok()
+}
+
 /// Refuse to move or delete a database an IDA process rda can't reach has
 /// open (a GUI, another tool's: its lock is on the unpacked files).
 fn not_held(idb: &Path) -> Result<()> {
@@ -1012,7 +1031,7 @@ fn store_summary(rows: &[Json]) -> String {
 /// the database stays.
 pub fn rm(app: &App, names: &[String], force: bool) -> Result<String> {
     let mut gone: Vec<(&str, Option<Error>)> = Vec::new(); // no database, or why it isn't known
-    let mut dbs: Vec<(&str, Db)> = Vec::new();
+    let mut dbs: Vec<(&str, Db, Option<SystemTime>)> = Vec::new();
     let mut shared: Vec<(&str, String, Db)> = Vec::new(); // the database stays: another alias's too
     let mut twins: Vec<&str> = Vec::new(); // another name given of a database that goes
     for name in names {
@@ -1046,7 +1065,7 @@ pub fn rm(app: &App, names: &[String], force: bool) -> Result<String> {
             shared.push((name, other, db));
             continue;
         }
-        if dbs.iter().any(|(_, d)| d.idb == db.idb) {
+        if dbs.iter().any(|(_, d, _)| d.idb == db.idb) {
             twins.push(name);
             continue;
         }
@@ -1064,6 +1083,7 @@ pub fn rm(app: &App, names: &[String], force: bool) -> Result<String> {
             )));
         }
         not_held(&db.idb)?;
+        let seen = saved_at(&db.idb);
         if !force {
             match work_in(app, &db) {
                 Ok(None) => {}
@@ -1085,10 +1105,10 @@ pub fn rm(app: &App, names: &[String], force: bool) -> Result<String> {
                 }
             }
         }
-        dbs.push((name, db));
+        dbs.push((name, db, seen));
     }
     let mut out = String::new();
-    for (name, db) in dbs {
+    for (name, db, seen) in dbs {
         if store::base_of(&db.idb) == Some(CacheKind::Kernel) {
             session::note(
                 app.cli.quiet,
@@ -1096,7 +1116,7 @@ pub fn rm(app: &App, names: &[String], force: bool) -> Result<String> {
             );
         }
         let input = store::input_of(&db.idb).map(|i| i.path);
-        let claim = free(&db.idb)?;
+        let claim = still_free(&db.idb, seen)?;
         let freed = store::remove_idb(&db.idb)?;
         drop(claim);
         let why = if force { "rda rm --force" } else { "rda rm" };

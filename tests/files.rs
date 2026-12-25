@@ -7,6 +7,7 @@ use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
 
+use rda::cmds::open;
 use rda::workspace::{self, Default, Entry, Workspace};
 use rda::{background, dsc, kc, nexus, store};
 
@@ -421,6 +422,24 @@ fn a_database_another_rda_is_opening_is_left_alone() {
     let (done, err) = run(&["prune", "--gone", "--force", "--yes"]);
     assert!(done, "{err}");
     assert!(!idb.exists() && !id0.exists());
+}
+
+/// A database that another command saved since rda looked into it for work
+/// is not deleted.
+#[test]
+fn a_database_saved_meanwhile_is_no_longer_free() {
+    let d = dir("saved");
+    // one each: what another test starts has this process's locks for a moment
+    let (as_seen, since) = (stored(&d, "one", "one"), stored(&d, "two", "two"));
+    fs::write(&as_seen, "a save").unwrap();
+    fs::write(&since, "a save").unwrap();
+    drop(open::still_free(&as_seen, open::saved_at(&as_seen)).unwrap());
+    let seen = open::saved_at(&since);
+    let later = SystemTime::now() + Duration::from_secs(5);
+    let f = fs::File::options().write(true).open(&since).unwrap();
+    f.set_modified(later).unwrap();
+    let e = open::still_free(&since, seen).err().unwrap().to_string();
+    assert!(e.contains("another command has saved"), "{e}");
 }
 
 /// ida-nexus resolves the links of a path whose file isn't there yet.
