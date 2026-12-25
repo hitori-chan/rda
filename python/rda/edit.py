@@ -304,10 +304,11 @@ def cmt_set(args: dict) -> dict:
 
 
 def _place(ea: int, kind: str) -> int:
-    """Where a comment of this kind on `ea` goes: a decompiled-C comment
-    on the statement that holds it, a function's at its start."""
+    """Where a comment of this kind on `ea` goes: on the instruction or the
+    data that holds it, a decompiled-C comment on the statement, a
+    function's at its start."""
     if kind in ("line", "repeatable"):
-        return ea
+        return ida_bytes.get_item_head(ea)  # IDA takes one inside it and keeps nothing
     f = ida.func_start(ea)
     if f is None:
         raise err.not_found(f"{fmt.addr(ea)} is in no function", f"a {kind} comment needs one")

@@ -216,19 +216,22 @@ fn writes_and_undo() {
     assert_eq!(col(&e.rows("cmt ls"), "kind"), ["func", "line", "dec"]);
     e.obj("cmt rm compute+0x8");
     assert_eq!(e.rows("cmt ls").len(), 2);
-    // on a byte in no item, and on one inside an instruction
+    // on a byte in no item, and on one inside an instruction: on that one
     e.ok("cmt set 0x402000 'no item here'");
-    e.ok("cmt set compute+0x1 'inside push'");
+    assert_eq!(
+        e.obj("cmt set compute+0x3 'inside mov'")["loc"],
+        "compute+0x1"
+    );
     assert_eq!(
         col(&e.rows("cmt ls -f 'kind = line'"), "loc text"),
-        ["compute+0x1 inside push", "_IO_stdin_used no item here"]
+        ["compute+0x1 inside mov", "_IO_stdin_used no item here"]
     );
     has(
         &e.ok("export"),
-        &[" 'no item here' --kind line", " 'inside push' --kind line"],
+        &[" 'no item here' --kind line", " 'inside mov' --kind line"],
     );
     e.ok("cmt rm 0x402000");
-    e.ok("cmt rm compute+0x1");
+    e.ok("cmt rm compute+0x2");
     assert!(e.ok("cmt ls --all --count").trim().parse::<u32>().unwrap() > 100);
 
     // functions; code no function holds is a gap
