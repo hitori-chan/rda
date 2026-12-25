@@ -558,7 +558,7 @@ def _in_order(types: dict[str, str]):
         for w in uses[n]:
             if w not in told and kinds[w] in ("struct", "union"):
                 told.add(w)
-                yield w, f"{kinds[w]} {cnames.quote(w)};"
+                yield w, cnames.ahead(kinds[w], w)
         told.add(n)
         yield n, types[n]
 

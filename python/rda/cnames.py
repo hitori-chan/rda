@@ -7,15 +7,22 @@ imports."""
 import re
 
 _QUOTED = r"`(?:[^`\\]|\\.)*`" + r'|"(?:[^"\\]|\\.)*"'
-_COMMENT = r"/\*.*?\*/|//[^\n]*"
-_ASIDE = re.compile(rf"(?P<quoted>{_QUOTED})|(?P<comment>{_COMMENT})|.", re.S)
+_LINE = r"(?m:^[ \t]*#(?:[^\n\\]|\\.)*)"  # `#include <stdint.h>`, a `#define` whole
+_COMMENT = rf"/\*.*?\*/|//[^\n]*|{_LINE}"
+_CHAR = r"'(?:[^'\\\n]|\\.)+'"
+_ASIDE = re.compile(rf"(?P<quoted>{_QUOTED})|(?P<comment>{_COMMENT})|{_CHAR}|.", re.S)
 _TOKEN = re.compile(
-    rf"(?P<quoted>{_QUOTED})|(?P<comment>{_COMMENT})"
-    r"|(?<![\w$])(?P<name>[^\W\d][\w$]*(?:(?:::~?|\.)[^\W\d][\w$]*)*|\$[\w$]*)(?P<args><(?![<=]))?",
+    rf"(?P<quoted>{_QUOTED})|(?P<comment>{_COMMENT}|{_CHAR})"
+    r"|(?<![\w$])(?P<name>(?!\d)[\w$]+(?:(?:::~?|\.)(?!\d)[\w$]+)*)(?P<args><(?![<=]))?",
     re.S,
 )
-_MORE = re.compile(r"\w+|::~?[^\W\d]\w*")  # `_vtbl` after the arguments, `::Inner`
+_MORE = re.compile(r"\w+|::~?(?!\d)[\w$]+")  # `_vtbl` after the arguments, `::Inner`
 _PLAIN = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*")
+_RESERVED = frozenset(
+    "alignas alignof asm auto break case catch class const continue default delete do else enum explicit extern for"
+    " friend goto if inline mutable namespace new operator private protected public register return sizeof static"
+    " struct switch template this throw try typedef typeid typename union using virtual volatile while".split()
+)
 
 
 def _closing(text: str, i: int) -> int:
@@ -46,6 +53,23 @@ def quote(name: str) -> str:
     if _PLAIN.fullmatch(name):
         return name
     return "`" + name.replace("\\", "\\\\").replace("`", "\\`") + "`"
+
+
+def ahead(kind: str, name: str) -> str:
+    """The declaration of a type whose own comes later. IDA's printer quotes
+    a name that is a word of C++'s, and its parser wants that."""
+    return f"{kind} {f'`{name}`' if name in _RESERVED else quote(name)};"
+
+
+_GONE = re.compile(
+    rf"(?P<aside>{_QUOTED}|/\*.*?\*/|//[^\n]*)|(?<![\w$])(?:(?:struct|union|enum)\s+)?#\d+(?=\s*\*)", re.S
+)
+
+
+def gone(text: str) -> str:
+    """`text` with `void` for a type that was deleted, which IDA prints as
+    its number (`#8 *next`)."""
+    return _GONE.sub(lambda m: m[0] if m["aside"] else "void", text)
 
 
 def bare(name: str) -> str:
@@ -152,7 +176,6 @@ def declarations(text: str) -> list[str]:
     return out
 
 
-_PIECE = re.compile(rf"(?m:^[ \t]*#(?:[^\n\\]|\\.)*)|{_ASIDE.pattern}", re.S)  # a `#define` whole
 _AFTER = re.compile(r"\s*(?:/\*\*<|//)")
 
 
@@ -160,7 +183,7 @@ def spread(text: str) -> str:
     """`text` with each member on a line of its own: IDA gives a comment
     behind one (`int b; /**< its */`) to those before it on the line too."""
     out, depth = [], 0
-    for m in _PIECE.finditer(text):
+    for m in _ASIDE.finditer(text):
         c = m[0]
         out.append(c)
         depth += (c == "(") - (c == ")")

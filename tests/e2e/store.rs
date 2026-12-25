@@ -971,6 +971,86 @@ print('done')
     }
 }
 
+/// Types whose members have types of their own without a name, whose names
+/// are C++'s words, or that point to one removed since.
+#[test]
+fn types_within_types_come_back() {
+    let e = Env::new(&["hello"]);
+    std::fs::copy(e.work().join("hello"), e.work().join("again")).unwrap();
+    e.obj("open hello");
+    e.obj("open again");
+    let make = |c: &str| {
+        let rows = e.rows(&["type", "create", c]);
+        rows.iter()
+            .map(|r| pick(r, "name size replaced"))
+            .collect::<Vec<_>>()
+    };
+    // one of its own has the name IDA gives it: the text's hash
+    let own = make("struct T1 { int n; struct { int a, b; } s; };");
+    assert_eq!(own[0], "T1 12 -");
+    assert!(own[1].starts_with("T1::$") && own[1].ends_with(" 8 -"));
+    let of = [
+        "struct T3 { int n; union { int z; float w; }; T1 t; };",
+        "struct T4 { enum { AA, BB } e; struct { char c; } arr[3]; union { int q; char r; } u; };",
+        "struct __cppobj Der : T1 { int extra; };",
+        "struct `class` { struct kdev *d; int n; }; struct kdev { `class` *c; int k; };",
+        "struct ` lead` { int q; };",
+        "struct `U::$E9` { int q; }; struct `ns::$x::y` { int r; };",
+        "struct Gone { int g; }; struct UsesGone { Gone *g; int n; };",
+    ];
+    for c in of {
+        assert!(!make(c).is_empty(), "{c}");
+    }
+    // each says whether it was there
+    let fresh = "typedef struct fresh_t { int y; } fresh;";
+    assert_eq!(make(fresh), ["fresh 4 -", "fresh_t 4 -"]);
+    assert_eq!(make(fresh), ["fresh 4 true", "fresh_t 4 true"]);
+    // C's own lines, characters, and a type made in the same text
+    assert_eq!(
+        make("#define BYTES 6 // a { in it\nstruct Pkt { char to[BYTES]; int len; };"),
+        ["Pkt 12 -"]
+    );
+    assert_eq!(
+        make("enum Tok { OPEN = '{', COMMA = ',', SEMI = ';' };"),
+        ["Tok 4 -"]
+    );
+    assert_eq!(
+        make(
+            "struct Outer { struct Inner { int a; }; Inner i; }; struct Uses { Outer::Inner *k; };"
+        ),
+        ["Outer 4 -", "Uses 8 -", "Outer::Inner 4 -"]
+    );
+    assert_eq!(
+        make("struct Pair<int, int> { Pair<int,int> *next; };"),
+        ["Pair<int, int> 8 -"]
+    );
+    e.ok("type rm Gone");
+
+    e.ok("export --out notes.rda");
+    has(
+        &e.file("notes.rda"),
+        &["struct UsesGone { /* 0x0 */ void *g; /* 0x8 */ int n; }"],
+    );
+    let replay = e.ok("-d again batch notes.rda");
+    assert!(!replay.contains("error"), "{replay}");
+    let types = |db: &str| -> Vec<String> {
+        let py = "import importlib\n\
+                  m = lambda n: importlib.import_module(rda.__name__ + '.' + n)\n\
+                  L, O = m('ltypes'), m('origin')\n\
+                  for n in sorted(n for n, _ in L._types()): print(n, L.find(n).get_size(), O.one_line(n, L.find(n)))";
+        let all = e.ok(&["-d", db, "py", py]);
+        all.lines()
+            .filter(|l| !l.starts_with("Gone "))
+            .map(str::to_string)
+            .collect()
+    };
+    let (was, now) = (types("hello"), types("again"));
+    assert!(was.len() > 20, "{was:#?}");
+    for l in was.iter().filter(|l| !l.contains('#')) {
+        assert!(now.contains(l), "{l} not in {now:#?}");
+    }
+}
+
 #[test]
 fn export_and_restore() {
     let e = Env::new(&["hello"]);

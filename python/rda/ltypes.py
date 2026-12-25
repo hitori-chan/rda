@@ -101,7 +101,7 @@ def _types():
 def find(name: str) -> ida_typeinf.tinfo_t:
     """The local type `name` (`named`); else an error with close names."""
     t = ida_typeinf.tinfo_t()
-    if t.get_named_type(None, name.strip()):  # Go has some named `struct { … }`
+    if t.get_named_type(None, name) or t.get_named_type(None, name.strip()):  # Go has some named `struct { … }`
         return t
     bare = re.sub(r"^(struct|union|enum|class)\s+", "", name.strip())
     n = named(bare)
@@ -133,7 +133,9 @@ def c_text(name: str, t: ida_typeinf.tinfo_t, quoted: bool = False) -> str:
     that aren't C's in backquotes, for `type create` to take it back
     whatever they are."""
     text = t._print(name, _PRINT | (ida_typeinf.PRTYPE_QUOTE_NAMES if quoted else 0)) or ""
-    lines = (cnames.quoted(text) if quoted else text).splitlines()
+    if quoted:
+        text = cnames.quoted(cnames.gone(text))
+    lines = text.splitlines()
     members = _members(t) if t.is_udt() else []
     out, depth, i = [], 0, 0
     inside = [j for j, s in enumerate(lines) if s.strip() not in ("{", "}", "};") and 0 < j < len(lines)]
@@ -232,8 +234,10 @@ def named(name: str) -> str | None:
 
 def quoted(text: str) -> str:
     """C text as IDA's parser takes it: names that aren't C's in backquotes,
-    one with template arguments spelt as the type of that name."""
-    return cnames.quoted(text, lambda n: named(n) or n)
+    one with template arguments spelt as the type of that name, or as where
+    the text has it first."""
+    first: dict[str, str] = {}
+    return cnames.quoted(text, lambda n: named(n) or first.setdefault(cnames.key(n), n))
 
 
 def _parse(t: ida_typeinf.tinfo_t, decl: str, flags: int = 0) -> str | None:
@@ -357,21 +361,27 @@ def type_create(args: dict) -> dict:
     with no `__at`: the members in order, the structure that big), and
     names of any language's (`struct Ring<Entry> {…}`, `ns::Name`), in
     backquotes if need be. Nothing changes when any declaration fails."""
-    decls = cnames.declarations(cnames.spread(quoted(args["c"])))
-    if not decls:
-        raise err.bad_args("no declaration in the text")
-    sizes = _unfixed(decls)
-    wanted = [n for d in decls if (n := cnames.declared(d))]
-    had = {n for n in wanted if named(n) is not None}
-    point("type create " + ", ".join(wanted))
+    texts = [quoted(args["c"])]
+    if args["c"] != texts[0]:  # its parser finds `Outer::Inner`, made in the same text, by the bare name alone
+        texts.append(args["c"])
     bad = None
-    with hooks.types_made() as made:
-        if not _make("\n".join(decls)):  # each ends in `;`, the last one too
-            bad = next((d for k, d in enumerate(decls) if not _parses("\n".join(decls[: k + 1]))), decls[-1])
-            bad = why(bad)
-    if bad is not None:
+    for text in texts:
+        decls = cnames.declarations(cnames.spread(text))
+        if not decls:
+            raise err.bad_args("no declaration in the text")
+        sizes = _unfixed(decls)
+        wanted = [n for d in decls if (n := cnames.declared(d))]
+        had = {n for n in wanted if named(n) is not None}
+        point("type create " + ", ".join(wanted))
+        with hooks.types_made() as made:
+            if _make("\n".join(decls)):  # each ends in `;`, the last one too
+                break
+            if bad is None:
+                culprit = (d for k, d in enumerate(decls) if not _parses("\n".join(decls[: k + 1])))
+                bad = why(next(culprit, decls[-1]))
         ida_undo.perform_undo()
         HISTORY.pop()
+    else:
         raise err.bad_args(f"IDA cannot parse {bad}", "nothing changed")
     try:
         _fix_sizes(sizes)
@@ -389,7 +399,7 @@ def type_create(args: dict) -> dict:
         if not t.get_named_type(None, name) or name not in wanted and t.is_forward_decl():
             continue
         origin.claim("types", name)
-        rows.append(fmt.row({**_row(name, t), "replaced": name in had if name in wanted else not made[name]}))
+        rows.append(fmt.row({**_row(name, t), "replaced": name in had if name in wanted else made[name]}))
     return {"rows": rows, "total": len(rows)}
 
 
