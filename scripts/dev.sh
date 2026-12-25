@@ -3,7 +3,8 @@
 #
 #   ./scripts/dev.sh check           all that needs no IDA: formats, lints, the unit, file and docs tests
 #   ./scripts/dev.sh release X.Y.Z   the version in every file that has it, checked, committed and tagged
-#   ./scripts/dev.sh dist            the release's Linux binary, in target/dist; it wants musl-gcc and jq
+#   ./scripts/dev.sh dist            the release's Linux binary, in target/dist: with musl-gcc, jq and
+#                                    `rustup target add x86_64-unknown-linux-musl`
 #
 # The whole suite needs IDA: run `cargo test` before a release.
 set -eu
@@ -89,5 +90,5 @@ case ${1-} in
 check) check ;;
 release) release "${2:?the version}" ;;
 dist) dist ;;
-*) sed -n '2,8s/^# \{0,1\}//p' scripts/dev.sh; exit 2 ;;
+*) sed -n '2,9s/^# \{0,1\}//p' scripts/dev.sh; exit 2 ;;
 esac
