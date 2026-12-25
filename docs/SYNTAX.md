@@ -163,7 +163,7 @@ both. `-o FORMAT` picks one command's format, and the `format`
 | Format | Prints |
 |---|---|
 | `table` | aligned columns; long text clipped to the terminal |
-| `compact` | a row a line: its address, name, (size) and value bare, the rest `key=value`; `no results` when there are none |
+| `compact` | a row a line: its address, name, (size) and value bare, the rest `key=value`; `no results` when there are none. A text that would read as more of these is in quotes |
 | `json`, `jsonl` | one JSON document; one JSON object per line |
 | `csv`, `tsv` | with a header row |
 | `ids` | the first column (address or name) only, one a line; a list field one item a line (`fn get F --fields inside -o ids`) |

@@ -643,10 +643,30 @@ fn render_delimited(rows: &[Json], asked: &[String], d: char) -> String {
     out
 }
 
+/// A field's value in a compact line.
+fn field(out: &mut String, v: &Json) {
+    let from = out.len();
+    display_into(out, v);
+    let two = |p: &str| p.trim_start_matches(' ').starts_with('(') || is_keyed(p);
+    if out[from..].split("  ").skip(1).any(two) {
+        let text = out.split_off(from);
+        out.push_str(&Json::String(text).to_string());
+    }
+}
+
+/// `part` starts as a field with its key does: `size=9`.
+fn is_keyed(part: &str) -> bool {
+    let part = part.trim_start_matches(' ');
+    let key = part.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+    key.len() < part.len() && key.starts_with('=')
+}
+
 /// One line per row. Primary fields (address, name, size, value) first, in
 /// that order; remaining fields as `k=v`, blank ones skipped. Rows with no
 /// primary fields fall back to pure `k=v` (no key is printed twice).
 /// `as_is`: all in the rows' own order, which `--fields` gave them.
+/// A text that would read as more than its own field's (`f  size=9`, the
+/// binary's to choose) is quoted.
 fn render_compact(rows: &[Json], as_is: bool) -> String {
     const PRIMARY: [&str; 4] = ["address", "name", "size", "value"];
     if rows.is_empty() {
@@ -674,7 +694,7 @@ fn render_compact(rows: &[Json], as_is: bool) -> String {
                 push_number(out, n);
                 out.push(')');
             }
-            _ => display_into(out, v),
+            _ => field(out, v),
         };
         if lead && !as_is {
             for k in PRIMARY {
@@ -694,7 +714,7 @@ fn render_compact(rows: &[Json], as_is: bool) -> String {
                 part(&mut out);
                 out.push_str(k);
                 out.push('=');
-                display_into(&mut out, v);
+                field(&mut out, v);
             }
         }
         out.push('\n');
@@ -1189,6 +1209,23 @@ mod tests {
         ];
         let out = render(&rows, Format::Compact).unwrap();
         assert_eq!(out, "00401000  main  refs=2\n00401000  main  (78)\n");
+    }
+
+    #[test]
+    fn compact_quotes_a_text_that_reads_as_more_fields() {
+        let row = |name: &str| {
+            let r = json!({"address": "00401000", "name": name, "size": 7, "loc": name});
+            render(&[r], Format::Compact).unwrap()
+        };
+        for plain in ["f", "a  b", "x = 1", "f(int, char)", "a=b"] {
+            assert_eq!(row(plain), format!("00401000  {plain}  (7)  loc={plain}\n"));
+        }
+        for forged in ["f  size=999  loc=main", "f  (999)", "f   thunk=true"] {
+            assert_eq!(
+                row(forged),
+                format!("00401000  \"{forged}\"  (7)  loc=\"{forged}\"\n")
+            );
+        }
     }
 
     #[test]
