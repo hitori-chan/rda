@@ -290,9 +290,9 @@ impl<'a> Files<'a> {
 }
 
 /// A function's name as a file name: `/`, spaces and what a shell reads
-/// specially become `_`.
+/// specially become `_`; 200 bytes at most, of the 255 a file system takes.
 fn file_name(name: &str) -> String {
-    let f: String = name
+    let mut f: String = name
         .chars()
         .map(|c| {
             if c.is_alphanumeric() || "_.:~+-".contains(c) {
@@ -301,8 +301,8 @@ fn file_name(name: &str) -> String {
                 '_'
             }
         })
-        .take(200)
         .collect();
+    f.truncate(f.floor_char_boundary(200));
     if f.starts_with('.') || f.starts_with('-') {
         format!("_{f}")
     } else {
@@ -704,7 +704,14 @@ pub fn class(app: &App, s: &Session, c: &ClassCmd) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::opened_images;
+    use super::{file_name, opened_images};
+
+    #[test]
+    fn a_long_name_is_a_file_name() {
+        assert_eq!(file_name("-[A b:]"), "_-_A_b:_");
+        assert_eq!(file_name(&"\u{5b89}".repeat(100)), "\u{5b89}".repeat(66));
+        assert_eq!(file_name(&"a".repeat(300)), "a".repeat(200));
+    }
 
     #[test]
     fn find_c_searches_the_images_opened() {
