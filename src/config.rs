@@ -277,7 +277,9 @@ impl Config {
 fn unread(t: &toml::Table, under: &str, out: &mut Vec<String>) {
     for (k, v) in t {
         // `"nexus.cmd" = …` is one key with a dot in it, not a setting
-        let key = if k.contains('.') {
+        let key = if under.is_empty() && find_key(k).is_some_and(|_| k.contains('.')) {
+            format!("{k:?} (write it without the quotes)")
+        } else if k.contains('.') {
             format!("{k:?}")
         } else {
             k.clone()
@@ -520,7 +522,13 @@ mod tests {
         let mut out = Vec::new();
         let t = "\"nexus.cmd\" = \"x\"\nlimit = 3\n[timeout]\ncall = 7\n\"a.b\" = 1\n";
         unread(&t.parse().unwrap(), "", &mut out);
-        assert_eq!(out, ["\"nexus.cmd\"", "timeout.\"a.b\""]);
+        assert_eq!(
+            out,
+            [
+                "\"nexus.cmd\" (write it without the quotes)",
+                "timeout.\"a.b\""
+            ]
+        );
     }
 
     #[test]
