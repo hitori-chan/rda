@@ -2690,6 +2690,13 @@ T.MANY = 3; T.whole = T.decomp.decompile, C.over
 C.over = lambda self: True
 T.decomp.decompile = lambda f, **k: (__import__("time").sleep(1), T.whole[0](f, **k))[1]'"#;
     let fast = "py 'T = rda.ctext; T.decomp.decompile, rda.ctx.Call.over = T.whole; T.MANY = 200'";
+    // what goes on in the background would take turns with the next
+    let end = |o: &Run| {
+        let (_, pid) = o.err.split_once("in the background (pid ").unwrap();
+        let pid = pid.split(|c: char| !c.is_ascii_digit()).next().unwrap();
+        // SAFETY: the process this test's command just started.
+        unsafe { libc::kill(pid.parse().unwrap(), libc::SIGTERM) };
+    };
     e.ok(slow);
     let o = e.run(&["--timeout", "5", "find", "c", "+ 0x540) = "]);
     assert_eq!(o.code, 1, "{o:?}");
@@ -2705,6 +2712,7 @@ T.decomp.decompile = lambda f, **k: (__import__("time").sleep(1), T.whole[0](f, 
             "it goes on in the background",
         ],
     );
+    end(&o);
     // none in those read: no "no results", which only the whole search says
     let o = e.run(&[
         "--timeout",
@@ -2717,12 +2725,14 @@ T.decomp.decompile = lambda f, **k: (__import__("time").sleep(1), T.whole[0](f, 
     ]);
     assert!(o.code == 1 && o.out.is_empty(), "{o:?}");
     has(&o.err, &["no match yet in the ", " functions read so far"]);
+    end(&o);
     // a count of some of them would be a wrong answer
     // (with a filter rda applies itself, too)
     for count in ["", " -f 'line > 0'"] {
         let o = e.run(&*format!("--timeout 5 find c result --count{count}"));
         assert!(o.code == 1 && o.out.is_empty(), "{o:?}");
         assert!(!o.err.contains("read so far"), "{o:?}");
+        end(&o);
     }
     // in a batch, under their own command's line
     let o = e.input(
