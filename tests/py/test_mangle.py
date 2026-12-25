@@ -91,6 +91,18 @@ class Mangle(unittest.TestCase):
             self.assertIsNone(mangle.vtable_class("_ZTV" + name[3:]))
         self.assertIsNone(mangle.method(f"_ZN1A3fooE{'P' * 3000}v").renamed("1B"))
 
+    def test_split_again(self):
+        """IDA's number, on another class of that name."""
+        for symbol, one, other in (
+            ("_ZTV4Impl_0", "_ZTV4Impl", "_ZTV6Impl_0"),
+            ("__ZTIN12_GLOBAL__N_14ImplE_12", "__ZTIN12_GLOBAL__N_14ImplE", "__ZTIN12_GLOBAL__N_17Impl_12E"),
+            ("_ZTV3FooIiE_1", "_ZTV3FooIiE", "_ZTV5Foo_1IiE"),
+        ):
+            self.assertEqual(mangle.split_again(symbol), (one, other))
+            self.assertEqual(mangle.vtable_class(symbol), mangle.vtable_class(other))
+        for symbol in ("_ZTV4Impl", "_ZTV6Impl_0", "_ZTVSd_0", "_ZTV4Impl.1", "_ZN4Impl2idEv_0", "Impl_0"):
+            self.assertIsNone(mangle.split_again(symbol), symbol)
+
     def test_vtable_class(self):
         self.assertEqual(mangle.vtable_class("__ZTV11AGXFirmware"), "11AGXFirmware")
         self.assertEqual(mangle.vtable_class("_ZTVN3foo3BarE"), "3foo3Bar")

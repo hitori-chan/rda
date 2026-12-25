@@ -69,7 +69,7 @@ def _read() -> dict[str, Class]:
     w = ida.width()
     base = ida_nalt.get_imagebase() if w == 8 else 0  # what a locator's offsets count from
     parts = _data(w)
-    types = _descriptors(parts, w)
+    types, spelled = _descriptors(parts, w)
     tables: dict[int, set[tuple[int, int]]] = {}  # type descriptor → its vtables: (offset, vtable)
     hierarchy: dict[int, int] = {}
     locators = _locators(parts, types, base, w)
@@ -78,7 +78,7 @@ def _read() -> dict[str, Class]:
             offset, td, chd = locators[v]
             hierarchy[td] = chd
             tables.setdefault(td, set()).add((offset, at + w))
-    out = {}
+    out, taken = {}, set(types.values())
     for td, name in types.items():
         bases = _bases(hierarchy[td], base, types) if td in hierarchy else ()
         (offset, table), *others = sorted(tables.get(td, [(0, None)]))
@@ -101,10 +101,21 @@ def _read() -> dict[str, Class]:
             continue
         ea = ida_name.get_nlist_ea(i)
         name, _, _of = names.display(raw).partition("::vtable")
-        key = key_of(name)
         si = ida.seg(ea)
-        if key not in out and si is not None and not ida.is_extern(si):
-            out[key] = Class(name, key, ea, (), ea, raw)
+        cls = raw[4:].partition("@@6B")[0]
+        if cls not in spelled and si is not None and not ida.is_extern(si):
+            spelled[cls] = name = _another(name, taken)
+            out[key_of(name)] = Class(name, key_of(name), ea, (), ea, raw)
+    return out
+
+
+def _another(name: str, taken: set[str]) -> str:
+    """`name`, with a number when a class has `taken` it: each source file's
+    anonymous namespace is another, and prints the same."""
+    n, out = 0, name
+    while out in taken:
+        out, n = f"{name}_{n}", n + 1
+    taken.add(out)
     return out
 
 
@@ -137,16 +148,18 @@ def _words(parts: list[tuple[int, bytes]], size: int):
 _TYPE = re.compile(rb"\.\?A[UV]([!-~]{1,2000})\0")
 
 
-def _descriptors(parts: list[tuple[int, bytes]], w: int) -> dict[int, str]:
-    """The type descriptors of classes and structures: address → name."""
-    out = {}
+def _descriptors(parts: list[tuple[int, bytes]], w: int) -> tuple[dict[int, str], dict[str, str]]:
+    """The type descriptors of classes and structures: address → name, and
+    the names by the mangled ones."""
+    out, spelled, taken = {}, {}, set()
     for ea, b in parts:
         for m in _TYPE.finditer(b):
             at = m.start() - 2 * w
             name = names.demangle(f"??_7{m.group(1).decode('ascii')}6B@") if at >= 0 else None
             if name and name.endswith("::vtable"):
-                out[ea + at] = name.removesuffix("::vtable")
-    return out
+                out[ea + at] = name = _another(name.removesuffix("::vtable"), taken)
+                spelled[m.group(1).decode("ascii").removesuffix("@@")] = name
+    return out, spelled
 
 
 def _locators(parts, types: dict[int, str], base: int, w: int) -> dict[int, tuple[int, int, int]]:

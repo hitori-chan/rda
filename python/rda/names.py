@@ -49,6 +49,10 @@ def demangle(raw: str) -> str | None:
         d = ida_name.demangle_name(m.group(1) if m else raw, _SHORT)
         # every string literal's name demangles to `string'
         return msvc(d) + (m.group(2) if m else "") if d and d != "`string'" else None
+    if raw[-1].isdigit() and "_ZT" in raw[:5]:
+        from .cxx.mangle import split_again  # its package needs this module
+
+        raw = (split_again(raw) or (raw, raw))[1]
     d = ida_name.demangle_name(raw, 0)
     if not d:
         m = _SUFFIX.match(raw)  # a clone (`.cold.1`), IDA's `_0` for a duplicate, a `_vfpthunk_`

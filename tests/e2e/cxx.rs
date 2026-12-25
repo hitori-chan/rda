@@ -1240,3 +1240,39 @@ fn a_pointer_to_thumb_code_names_its_function() {
         ["Timer::start", "Timer::stop"]
     );
 }
+
+/// Two source files' classes of one name (each in an anonymous namespace):
+/// two classes, the second with IDA's number, and each method the `this` of
+/// the one whose vtable holds it.
+#[test]
+fn two_classes_of_one_name() {
+    let e = Env::new(&["twins", "twins.exe"]);
+    e.obj("open twins");
+    e.obj("open twins.exe --name exe");
+    for (db, ns) in [
+        ("twins", "`anonymous namespace'"),
+        ("exe", "(anonymous namespace)"),
+    ] {
+        let class = |n: &str| e.obj(&["-d", db, "class", "get", &format!("{ns}::{n}")]);
+        assert_eq!(class("Impl")["bases"], json!(["Base"]), "{db}");
+        assert_eq!(class("Impl_0")["bases"], json!(["Base", "Other"]), "{db}");
+        let slots = |n: &str| e.rows(&["-d", db, "class", "slots", &format!("{ns}::{n}")]);
+        assert_eq!(slots("Impl").len(), 1, "{db}");
+        assert_eq!(slots("Impl_0").last().unwrap()["base"], "Other", "{db}");
+    }
+    let ns = "`anonymous namespace'::Impl";
+    for (method, class) in [("id", "Impl"), ("id_0", "Impl_0"), ("last", "Impl_0")] {
+        let c = e.ok(&["-d", "twins", "dec", &format!("{ns}::{method}")]);
+        has(&c, &[&format!("(`anonymous namespace'::{class} *this)")]);
+    }
+    let fields = |c: &str| {
+        col(
+            &e.rows(&["-d", "twins", "class", "fields", c]),
+            "offset methods",
+        )
+    };
+    assert_eq!(fields(ns), ["0x8 1"]); // n: `Impl::id` alone
+    assert!(fields(&format!("{ns}_0")).contains(&"0x18 2".to_string())); // m: `id_0` and `last`
+    let vt = &e.rows(&["-d", "twins", "sym", "ls", &format!("{ns}_0::vtable")])[0];
+    assert_eq!(vt["mangled"], "_ZTVN12_GLOBAL__N_14ImplE_0");
+}

@@ -373,7 +373,7 @@ def fix_this(model) -> int:
     classes = known(model)
     virtual = set(model.holders)
     for f in ida.functions():
-        m = mangle.method(names.raw(f))
+        m = model.lin.method_at(f)
         if m is None:
             continue
         cls = reg_mod.printed(m.cls)
@@ -578,7 +578,7 @@ def from_names(model) -> int:
         params = _name_params(raw)
         if params is None or (has and ftd.size() >= len(params)):
             continue
-        m = mangle.method(raw)
+        m = model.lin.method_at(f)
         if m is None and not _FREE.match(core):
             continue
         types = []

@@ -122,11 +122,38 @@ def method(mangled: str | None) -> Method | None:
     return Method(s[:head], s[head:last], s[last:])
 
 
+_AGAIN = re.compile(r"^(_{1,3}ZT[VIST])(.+?)(_\d+)$")
+
+
+def split_again(symbol: str) -> tuple[str, str] | None:
+    """The symbol of a class's vtable or typeinfo that IDA gave a number, as
+    another class of that name has it (two source files' `Impl`, each in an
+    anonymous namespace): the symbol without it, and one that names the
+    class with it (`_ZTV4Impl_0`: `_ZTV4Impl`, `_ZTV6Impl_0`)."""
+    m = _AGAIN.match(symbol)
+    if m is None:
+        return None
+    prefix, t, number = m.groups()
+    nested = t.startswith("N") and t.endswith("E")
+    end = len(t) - nested
+    i, last = nested or 2 * t.startswith("St"), -1
+    while 0 <= i < end:
+        i, last = _component(t[:end], i), i
+    if i != end or last < 0 or not t[last].isdigit():
+        return None
+    j = _source_name(t, last)
+    name = t[last:j].lstrip("0123456789")
+    return prefix + t, f"{prefix}{t[:last]}{len(name) + len(number)}{name}{number}{t[j:]}"
+
+
 def vtable_class(mangled: str | None) -> str | None:
     """The class a vtable symbol names, as nested-name components
     (`11AGXFirmware` for `_ZTV11AGXFirmware`, `3foo3Bar` for
     `_ZTVN3foo3BarE`, `St9exception` for `std::exception`'s, `Sd` for
-    `std::iostream`'s), or None."""
+    `std::iostream`'s), or None. Another class of that name has IDA's
+    number in its own (`split_again`)."""
+    if mangled and (again := split_again(mangled)):
+        mangled = again[1]
     s = itanium(mangled)
     if not s or not s.startswith("_ZTV") or not s.isascii():
         return None

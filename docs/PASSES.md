@@ -314,12 +314,13 @@ that says itself where it goes, is none ([IDA notes](IDA.md#x86)).
   reach more than 16), and takes back one it made that the signatures
   rule out.
 - **`types`** gives each method a prototype with `this` a pointer to its
-  own class, from its mangled name, where IDA made none or guessed
-  another. A pointer to a type the database lacks points to a
-  declaration of it; anything else IDA can't read is a register's worth.
-  It links `Class_vtbl` to each vtable, sizes each class's structure
-  from its registration or `kalloc_type` view, and derives it from its
-  base's (`struct D : B`) when the class has a vtable of its own. Other
+  own class, from its mangled name (of classes that share one, the class
+  whose vtable holds it), where IDA made none or guessed another. A
+  pointer to a type the database lacks points to a declaration of it;
+  anything else IDA can't read is a register's worth. It links
+  `Class_vtbl` to each vtable, sizes each class's structure from its
+  registration or `kalloc_type` view, and derives it from its base's
+  (`struct D : B`) when the class has a vtable of its own. Other
   functions get the prototype their mangled name says too.
 - **`calls`** types a call with its method's prototype (`set_op_tinfo`),
   so the C keeps the arguments Hex-Rays' guess at an untyped call drops.

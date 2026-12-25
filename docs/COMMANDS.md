@@ -623,6 +623,10 @@ rda addr ADDR...
 A class with several bases has a vtable for each. The first base's holds
 the class's own methods too: `class ls` and `class get` count its slots.
 
+Two classes may have one name, each in a source file's anonymous
+namespace: the second is `Impl_0`, as IDA numbers its symbols. Its
+methods are those its vtable holds.
+
 `class fields` rows are `offset`, `size` (the widest access; `sizes`
 when they differ), `reads`, `writes` (`++` and `|=` count as both),
 `member` (the class type's member there, a base's with its class),

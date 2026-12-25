@@ -196,7 +196,7 @@ class Model:
 
     def vtable_name(self, start: int) -> str:
         """A qualified call's vtable: `Class::vtable`, else its address."""
-        from .. import fmt, names
+        from .. import fmt
 
         vt = self.by_start.get(start)
         if vt is not None:
@@ -305,7 +305,7 @@ class Model:
         if func is not None:
             slots = self.holders.get(func, set())
             decl = lineage.declarations(vts, lin, func, slots) if slots else {}
-            m = mangle.method(names.raw(func))
+            m = lin.method_at(func)
         else:
             decl = lineage.named(vts, lin, qualified)
             if decl is None:

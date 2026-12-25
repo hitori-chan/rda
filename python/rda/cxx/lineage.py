@@ -84,6 +84,7 @@ class Lineage:
     classes with a vtable, and caches."""
 
     regs: dict[str, Registration] = field(default_factory=dict)
+    alike: dict[str, dict[int, set[str]]] = field(default_factory=dict)  # `method_at`'s
     imports: dict[str, list[mangle.Method]] = field(default_factory=dict)  # by own name
     parents: tuple[str, ...] = ()  # classes whose gMetaClass is imported: bases in another image
     tabled: frozenset[str] = frozenset()  # classes with a vtable here
@@ -118,7 +119,24 @@ class Lineage:
                 imports.setdefault(m.own, []).append(m)
         parents |= {r.base for r in regs.values() if r.base is not None and r.base not in regs}
         tabled = frozenset(vt.key for vt in vts if vt.key is not None)
-        return cls(regs, imports, tuple(sorted(parents)), tabled, tuple(vts))
+        lin = cls(regs, imports=imports, parents=tuple(sorted(parents)), tabled=tabled, vts=tuple(vts))
+        lin.alike = _alike(vts)
+        return lin
+
+    def method_at(self, func: int) -> mangle.Method | None:
+        """Function `func`'s method by its mangled name. Of classes that share
+        a name (two source files' `Impl`, each in an anonymous namespace),
+        the class whose vtable holds it."""
+        m = mangle.method(names.raw(func))
+        if m is None or (holding := self.alike.get(m.cls)) is None:
+            return m
+        held = holding.get(func, ())
+        return m._replace(cls=next(iter(held))) if len(held) == 1 else m
+
+    def sharing(self, key: str) -> str | None:
+        """The name several classes share, `key`'s among them, as their
+        methods' names spell it; None for a class whose name is its own."""
+        return next((k for k, held in self.alike.items() if k == key or {key} in held.values()), None)
 
     def inherited(self, vt: Vtable) -> tuple[str, ...]:
         """The classes other than its own whose methods `vt` holds and that
@@ -180,7 +198,7 @@ class Lineage:
             return None
         if e.target not in self.methods:
             foreign = ida.foreign(e.target) or vtables.pure(e)
-            self.methods[e.target] = None if foreign else mangle.method(names.raw(e.target))
+            self.methods[e.target] = None if foreign else self.method_at(e.target)
         return self.methods[e.target]
 
     def same(self, a: mangle.Method, b: mangle.Method) -> bool:
@@ -364,11 +382,28 @@ def candidates(
     return dict(decl)
 
 
+def _alike(vts: list[Vtable]) -> dict[str, dict[int, set[str]]]:
+    """The classes of one name with several vtables, by the class their
+    methods' names spell: the functions each holds, and in whose vtable."""
+    out: dict[str, dict[int, set[str]]] = {}
+    for vt in vts:
+        if (again := mangle.split_again(vt.symbol)) is not None:
+            out.setdefault(mangle.vtable_class(again[0]) or "", {})
+    for vt in vts if out else ():
+        again = mangle.split_again(vt.symbol)
+        name = vt.key if again is None else mangle.vtable_class(again[0])
+        if vt.key is not None and name in out:
+            for e in vt.entries:
+                if e.target is not None:
+                    out[name].setdefault(e.target, set()).add(vt.key)
+    return out
+
+
 def declarations(vts: list[Vtable], lin: Lineage, func: int, slots: set[int]) -> dict[int, dict[int, Declaration]]:
     """The methods function `func` may have been first declared as at each
     of `slots`, by discriminator. Empty when it has no mangled name."""
     out: dict[int, dict[int, Declaration]] = {}
-    m = mangle.method(names.raw(func))
+    m = lin.method_at(func)
     if m is None:
         return out
     w = ida.width()

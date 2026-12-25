@@ -201,19 +201,23 @@ _named: dict = {"rev": None, "methods": {}}  # class → its methods, by name
 _made = OfC()  # method → its accesses of `this`
 
 
-def _methods(c: _Class) -> list[int]:
+def _methods(m, c: _Class) -> tuple[list[int], int]:
     """The functions named as `c`'s methods (`Class::name`, not a nested
-    class's)."""
+    class's). Of classes that share a name, those its vtables hold, and how
+    many none does: any of them may have those."""
     if _named["rev"] != hooks.revision():
         _named.update(rev=hooks.revision(), methods={})
     got = _named["methods"].get(c.name)
     if got is None:
-        prefix = c.name + "::"
-        got = [
+        shared = m.lin.sharing(c.key)
+        prefix = (c.name if shared is None else reg_mod.printed(shared)) + "::"
+        fs = [
             f
             for f in ida.functions()
             if (n := names.qualified(f) or "").startswith(prefix) and "::" not in n[len(prefix) :]
         ]
+        held = m.lin.alike.get(shared)
+        got = (fs, 0) if held is None else ([f for f in fs if held.get(f) == {c.key}], sum(f not in held for f in fs))
         _named["methods"][c.name] = got
     return got
 
@@ -283,7 +287,11 @@ def class_fields(args: dict) -> dict:
     m = current()
     c = find(m, args["target"])
     _made.current(bool(args.get("decompiling")))
-    fs = _methods(c)
+    fs, unsure = _methods(m, c)
+    if unsure:
+        ctx.note(
+            f"{unsure} more method{'s' * (unsure > 1)} may be {c.name}'s or another class's of that name: not read here"
+        )
     if not fs:
         raise err.not_found(
             f"no function here is named as a method of {c.name} ({c.name}::…)",

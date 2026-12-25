@@ -107,7 +107,7 @@ class Cxx(lang.Language):
     # call no name settles typed by what they hold. virtual 8, types 10, calls 5: Microsoft's classes; the
     # slots of a class with virtual bases, and of a 32-bit one with several, where they are. virtual 9,
     # types 12, calls 6: std's classes, and those with an enumeration's value among their arguments.
-    # virtual 10, types 13, calls 7: Thumb's methods
+    # virtual 10, types 13, calls 7: Thumb's methods, and the classes of one name
     passes = (
         ("virtual", 10, "virtual calls", pass_virtual, {"refs"}),
         # prototypes: `this`; 11: a vtable found by its typeinfo alone
