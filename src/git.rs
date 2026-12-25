@@ -135,7 +135,7 @@ pub(crate) fn ignored(file: &Path, own: impl FnOnce(&Path) -> Gitignore) -> bool
         let mut list = GitignoreBuilder::new(dir);
         let text = String::from_utf8_lossy(&read(file, TEXT)?).into_owned();
         for l in text.trim_start_matches('\u{feff}').lines() {
-            let _ = list.add_line(None, l); // git passes over a bad one too
+            let _ = list.add_line(None, &braces(l)); // git passes over a bad one too
         }
         list.build().ok()
     };
@@ -160,6 +160,27 @@ pub(crate) fn ignored(file: &Path, own: impl FnOnce(&Path) -> Gitignore) -> bool
         }
         ignored.unwrap_or(false)
     })
+}
+
+/// A line of a `.gitignore` for the crate, which takes `{a,b}` for either
+/// but in `[…]`; to git a brace is one.
+fn braces(line: &str) -> String {
+    let (mut out, mut escaped) = (String::with_capacity(line.len()), false);
+    let mut class = None; // how many characters into a `[…]`, not counting its `!`
+    for c in line.chars() {
+        match class {
+            _ if escaped => {}
+            None if c == '[' => class = Some(0),
+            None if matches!(c, '{' | '}') => out.push('\\'),
+            Some(0) if matches!(c, '!' | '^') && out.ends_with('[') => {}
+            Some(n) if n > 0 && c == ']' => class = None,
+            Some(n) => class = Some(n + 1),
+            None => {}
+        }
+        escaped = c == '\\' && !escaped;
+        out.push(c);
+    }
+    out
 }
 
 #[cfg(test)]
@@ -279,6 +300,10 @@ mod tests {
             ["b/", "!b/", "", ""],
             ["", "", "a/b", "!.x.local"],
             ["a/*\n!a/b/", "", "", ""],
+            [".x.{local,x}", "", "", ""],
+            [".x.[{l]ocal", "", "", ""],
+            [".x.[l-{]ocal", "", "", ""],
+            [".x.[]{l]ocal", "", "", ""],
         ] {
             fs::write(d.path().join(".gitignore"), lists[0]).unwrap();
             fs::write(d.path().join("a/.gitignore"), lists[1]).unwrap();
