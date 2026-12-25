@@ -16,7 +16,6 @@
 //! `.rda.toml` git tracks, shared, stays as it is.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use crate::error::{Error, Result};
 
@@ -87,35 +86,6 @@ pub fn files(dir: &Path) -> Vec<PathBuf> {
         .map(|f| dir.join(f))
         .filter(|f| f.is_file())
         .collect()
-}
-
-/// git tracks `file` (false without git, or outside a repository).
-#[must_use]
-pub fn tracked(file: &Path) -> bool {
-    git(file, &["ls-files", "--error-unmatch", "--"])
-}
-
-/// git ignores `file` (false without git, or outside a repository).
-#[must_use]
-pub fn ignored(file: &Path) -> bool {
-    git(file, &["check-ignore", "-q", "--"])
-}
-
-/// `git -C DIR ARGS NAME` succeeded, for `file` as DIR/NAME.
-fn git(file: &Path, args: &[&str]) -> bool {
-    let (Some(dir), Some(name)) = (file.parent(), file.file_name()) else {
-        return false;
-    };
-    Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .arg(name)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
 }
 
 /// The main worktree's directory for `dir`, one in a linked worktree (`git
@@ -235,7 +205,7 @@ impl Workspace {
     pub fn alias_file(&self, cwd: &Path) -> PathBuf {
         let dir = self.dir.as_deref().unwrap_or(cwd);
         let local = dir.join(LOCAL);
-        if local.is_file() || tracked(&dir.join(FILE)) {
+        if local.is_file() || crate::git::tracks(&dir.join(FILE)) {
             local
         } else {
             dir.join(FILE)
@@ -408,7 +378,7 @@ pub fn remove(file: &Path, alias: &str) -> Result<bool> {
         db.remove("default");
     }
     if had || was_default {
-        if db.is_empty() && only_db(&doc) && !tracked(file) {
+        if db.is_empty() && only_db(&doc) && !crate::git::tracks(file) {
             // it held the aliases alone: nothing is left to keep
             std::fs::remove_file(file)
                 .map_err(|e| Error::Config(format!("{}: {e}", file.display())))?;
@@ -481,6 +451,7 @@ pub fn alias_for(entry: &Entry) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::{Command, Stdio};
 
     #[test]
     fn add_then_load() {
@@ -744,14 +715,14 @@ replace = "lock(&$l);"
         std::fs::write(d.path().join(FILE), "limit = 5\n").unwrap();
         git(&["init", "-q"]);
         assert_eq!(ws().alias_file(d.path()), d.path().join(FILE));
-        assert!(!tracked(&d.path().join(FILE)));
+        assert!(!crate::git::tracks(&d.path().join(FILE)));
         // tracked: .rda.local.toml, ignored or not
         git(&["add", FILE]);
-        assert!(tracked(&d.path().join(FILE)));
+        assert!(crate::git::tracks(&d.path().join(FILE)));
         assert_eq!(ws().alias_file(d.path()), d.path().join(LOCAL));
-        assert!(!ignored(&d.path().join(LOCAL)));
+        assert!(!crate::git::ignored(&d.path().join(LOCAL), None));
         std::fs::write(d.path().join(".gitignore"), ".rda.local.toml\n").unwrap();
-        assert!(ignored(&d.path().join(LOCAL)));
+        assert!(crate::git::ignored(&d.path().join(LOCAL), None));
         // one that exists takes them, tracked or not
         git(&["rm", "-q", "--cached", FILE]);
         std::fs::write(d.path().join(LOCAL), "").unwrap();

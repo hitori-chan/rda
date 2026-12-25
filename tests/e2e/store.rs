@@ -772,6 +772,37 @@ fn a_check_stops_at_ctrl_c() {
     assert_eq!(col(&e.rows("ls --check"), "check"), ["ok", "ok"]);
 }
 
+/// A folder from elsewhere may hold a git repository whose settings name a
+/// program: opening a file there doesn't run it.
+#[test]
+fn a_folder_from_elsewhere_runs_nothing() {
+    let e = Env::new(&["hello"]);
+    let git = |args: &[&str]| {
+        let mut c = std::process::Command::new("git");
+        let done = c.current_dir(e.work()).args(args).output().unwrap();
+        assert!(done.status.success(), "{args:?}: {done:?}");
+    };
+    std::fs::write(e.work().join(".rda.toml"), "").unwrap();
+    git(&["init", "-q"]);
+    git(&["add", ".rda.toml"]);
+    let program = e.work().join("run.sh");
+    std::fs::write(&program, "#!/bin/sh\necho 1 >> \"$0.ran\"\n").unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for key in ["core.fsmonitor", "core.sshCommand", "core.pager"] {
+        git(&["config", key, program.to_str().unwrap()]);
+    }
+    e.obj("open hello");
+    e.ok("use hello");
+    e.ok("fn ls --count");
+    assert!(!e.work().join("run.sh.ran").exists());
+    // git does, when asked what rda needs to know
+    git(&["ls-files"]);
+    assert!(e.work().join("run.sh.ran").exists());
+    // tracked, so it stays as it is
+    assert_eq!(e.file(".rda.toml"), "");
+    has(&e.file(".rda.local.toml"), &["hello = "]);
+}
+
 #[test]
 fn databases_named_from_elsewhere() {
     // -d from a directory no workspace holds: the alias of a workspace rda

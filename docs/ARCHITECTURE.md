@@ -792,6 +792,7 @@ src/pkg.rs         the embedded package, written once by content hash
 src/store.rs       where databases live; input hashes; crash leftovers, replaced databases; when each was used; the workspaces used
 src/idacheck.rs    whether IDA can open a save: opened apart by idalib, IDA's log
 src/workspace.rs   .rda.toml, .rda.local.toml
+src/git.rs         what a repository tracks and ignores, read from its files: git isn't run
 src/config.rs      settings: RDA_<KEY>, .rda.local.toml, .rda.toml, config.toml
 src/kc.rs          kernelcaches: fileset entries, prelink plist, kext sets
 src/kcdiff.rs      two kernelcaches compared by image, from the files (diff images)

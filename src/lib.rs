@@ -19,6 +19,7 @@ pub mod dsc;
 pub mod error;
 pub mod fat;
 pub mod filter;
+pub mod git;
 pub mod hex;
 pub mod idacheck;
 pub mod interrupt;

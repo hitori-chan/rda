@@ -358,7 +358,7 @@ fn recorded_in(app: &App, file: &Path, new: bool) {
     if let Some(dir) = file.parent() {
         store::remember_workspace(dir); // its aliases work from elsewhere too
     }
-    if new && file.ends_with(workspace::LOCAL) && !workspace::ignored(file) {
+    if new && file.ends_with(workspace::LOCAL) && !crate::git::ignores(file) {
         session::note(
             app.cli.quiet,
             &format!(
