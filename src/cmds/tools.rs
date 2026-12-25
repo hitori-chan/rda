@@ -253,6 +253,9 @@ pub fn batch(
                 let _ = stdout.write_all(out.as_bytes());
                 let _ = stdout.flush();
                 session::notes_after();
+                if crate::interrupt::requested() {
+                    return Err(Error::Interrupted); // this one was done before it
+                }
             }
             Err(Error::Interrupted) => return Err(Error::Interrupted), // Ctrl-C stops the batch
             Err(e) => {

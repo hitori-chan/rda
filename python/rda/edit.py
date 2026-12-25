@@ -39,6 +39,15 @@ def point(label: str) -> None:
     HISTORY.append(label)
 
 
+def take_back(writes: int) -> None:
+    """Undoes what came after the first `writes` of HISTORY: a write that was
+    cut short leaves nothing."""
+    while len(HISTORY) > writes:
+        if ida_undo.get_undo_action_label() == HISTORY.pop():
+            ida_undo.perform_undo()
+            hooks.put_back()
+
+
 def exact(t: str) -> int:
     """A write's target: exactly what `t` names, mapped."""
     return target.must_map(target.resolve(t, fuzzy=False), t)

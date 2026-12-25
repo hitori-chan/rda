@@ -209,7 +209,7 @@ def _call(request: str) -> dict:
         keeper.changed()
     worker.begin(req)
     c = ctx.begin(req.get("limits") or {})
-    due = []
+    due, made = [], len(edit.HISTORY)
     try:
         handler = COMMANDS.get(cmd)
         if handler is None:
@@ -239,7 +239,13 @@ def _call(request: str) -> dict:
         reply = {"error": e.as_dict()}
     except Exception as e:  # noqa: BLE001 - every failure becomes a reply
         tb = traceback.format_exc(limit=-4)
+        if req.get("write"):
+            edit.take_back(made)
         reply = {"error": {"code": "internal", "msg": f"{type(e).__name__}: {e}", "trace": tb}}
+    except BaseException:  # cancelled, or out of time
+        if req.get("write"):
+            edit.take_back(made)
+        raise
     finally:
         ctx.end()
         worker.end()

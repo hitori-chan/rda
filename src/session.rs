@@ -844,11 +844,14 @@ impl Session {
     /// when longer behind IDA's work on this command's last call
     /// (`turn_wait`). A call that doesn't get its turn, runs on past its
     /// time, or meets a stuck IDA process is cancelled and fails, saying
-    /// what IDA runs (`Watcher`).
+    /// what IDA runs (`Watcher`). After a Ctrl-C, what came all the same is
+    /// dropped (a read may have been cut short), but not `whole`'s: a write
+    /// is made, or taken back.
     fn interruptible<T: Send + 'static>(
         &self,
         op: &str,
         limit: Option<f64>,
+        whole: bool,
         f: impl FnOnce() -> Result<T> + Send + 'static,
     ) -> Result<T> {
         let (tx, rx) = mpsc::channel();
@@ -869,7 +872,7 @@ impl Session {
         loop {
             match rx.recv_timeout(Duration::from_millis(40)) {
                 Ok(r) => {
-                    return if cancelled_at.is_some() {
+                    return if cancelled_at.is_some() && !whole {
                         r.and(Err(Error::Interrupted))
                     } else {
                         r
@@ -1133,7 +1136,7 @@ impl Session {
         let label = format!("rda {cmd}");
         let t0 = Instant::now();
         let flush = WRITES.contains(&cmd);
-        let ex = self.interruptible(&op, limit, move || {
+        let ex = self.interruptible(&op, limit, flush, move || {
             nexus::execute(&inst, &lease, &code, &op2, &label, limit, flush)
         })?;
         let value = ex.result;
@@ -1217,7 +1220,7 @@ impl Session {
             self.opts.open_timeout,
         );
         self.begin("IDA's analysis", true);
-        let r = self.interruptible(&op, Some(t), move || {
+        let r = self.interruptible(&op, Some(t), false, move || {
             nexus::wait_analysis(&inst, &lease, &op2, t)
         });
         self.end();

@@ -1432,3 +1432,43 @@ fn two_first_commands_share_one_process() {
     }
     assert_eq!(e.rows("status").len(), 1);
 }
+
+/// Ctrl-C at any moment of a write: it was made and is answered, or it is
+/// interrupted and there is nothing of it.
+#[test]
+fn an_interrupted_write_is_whole_or_not_at_all() {
+    let e = Env::new(&["hello"]);
+    e.obj("open hello");
+    let at = e.obj("fn get compute")["address"].clone();
+    let at = at.as_str().unwrap();
+    let stopped = |mut c: Child, after: u64| {
+        std::thread::sleep(Duration::from_millis(after));
+        // SAFETY: kill takes a pid and a signal.
+        unsafe { libc::kill(libc::pid_t::try_from(c.id()).unwrap(), libc::SIGINT) };
+        c.wait().unwrap().code()
+    };
+    let start = |a: &[&str]| {
+        let mut c = e.cmd(a.iter().map(|w| (*w).to_string()).collect::<Vec<_>>());
+        c.stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap()
+    };
+    let name = || e.obj(&["fn", "get", at])["name"].clone();
+    for i in 0..24 {
+        let (was, new) = (name(), format!("late_{i}"));
+        let code = stopped(start(&["sym", "rename", at, &new]), 4 * i);
+        let made = code == Some(0);
+        assert_eq!(
+            name(),
+            if made { Json::from(new) } else { was },
+            "{i} {code:?}"
+        );
+    }
+    // between a batch's quick commands too: it goes no further
+    let lines = "addr main\n".repeat(20_000);
+    std::fs::write(e.work().join("many"), lines).unwrap();
+    let t0 = Instant::now();
+    assert_eq!(stopped(start(&["batch", "many"]), 500), Some(130));
+    assert!(t0.elapsed() < Duration::from_secs(10));
+}
