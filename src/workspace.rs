@@ -710,6 +710,7 @@ replace = "lock(&$l);"
             );
         };
         let ws = || Workspace::load(find(d.path())).unwrap();
+        let none = |_: &Path| ignore::gitignore::Gitignore::empty(); // the user's list
         // no workspace, then an untracked one: .rda.toml
         assert_eq!(ws().alias_file(d.path()), d.path().join(FILE));
         std::fs::write(d.path().join(FILE), "limit = 5\n").unwrap();
@@ -720,9 +721,9 @@ replace = "lock(&$l);"
         git(&["add", FILE]);
         assert!(crate::git::tracks(&d.path().join(FILE)));
         assert_eq!(ws().alias_file(d.path()), d.path().join(LOCAL));
-        assert!(!crate::git::ignored(&d.path().join(LOCAL), None));
+        assert!(!crate::git::ignored(&d.path().join(LOCAL), none));
         std::fs::write(d.path().join(".gitignore"), ".rda.local.toml\n").unwrap();
-        assert!(crate::git::ignored(&d.path().join(LOCAL), None));
+        assert!(crate::git::ignored(&d.path().join(LOCAL), none));
         // one that exists takes them, tracked or not
         git(&["rm", "-q", "--cached", FILE]);
         std::fs::write(d.path().join(LOCAL), "").unwrap();

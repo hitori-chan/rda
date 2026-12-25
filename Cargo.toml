@@ -23,6 +23,7 @@ libc = "0.2"
 mimalloc = { version = "3.7", default-features = false }
 flate2 = "1.1"
 cpp_demangle = "0.6"
+ignore = "0.4.35"
 
 [build-dependencies]
 sha2 = "0.11"

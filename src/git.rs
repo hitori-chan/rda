@@ -6,33 +6,41 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use ignore::Match;
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
+
 /// No index is larger (Chromium's has 50 MB).
 const LARGEST: u64 = 1 << 30;
+
+/// Nor any file of text that is read here.
+const TEXT: u64 = 1 << 20;
 
 /// The repository around `dir`: its top directory and its git directory
 /// (a linked worktree's `.git` is a file that names it).
 fn repository(dir: &Path) -> Option<(&Path, PathBuf)> {
-    let root = dir.ancestors().find(|d| d.join(".git").exists())?;
+    // git passes over a folder of that name that is no repository
+    let is_one = |git: PathBuf| git.is_file() || git.join("HEAD").exists();
+    let root = dir.ancestors().find(|d| is_one(d.join(".git")))?;
     let git = root.join(".git");
     if git.is_dir() {
         return Some((root, git));
     }
-    let text = read(&git)?;
+    let text = read(&git, TEXT)?;
     let named = std::str::from_utf8(&text).ok()?.strip_prefix("gitdir:")?;
     Some((root, root.join(named.trim())))
 }
 
-/// A regular file's bytes.
-fn read(file: &Path) -> Option<Vec<u8>> {
+/// The bytes of a regular file of at most `largest`.
+fn read(file: &Path, largest: u64) -> Option<Vec<u8>> {
     let m = fs::metadata(file).ok()?;
-    (m.is_file() && m.len() <= LARGEST)
+    (m.is_file() && m.len() <= largest)
         .then(|| fs::read(file).ok())
         .flatten()
 }
 
 /// The repository's directory holding what its worktrees share.
 fn common(git: &Path) -> PathBuf {
-    read(&git.join("commondir"))
+    read(&git.join("commondir"), TEXT)
         .and_then(|t| Some(git.join(std::str::from_utf8(&t).ok()?.trim())))
         .unwrap_or_else(|| git.to_path_buf())
 }
@@ -44,18 +52,19 @@ pub fn tracks(file: &Path) -> bool {
     let of = || {
         let (root, git) = repository(file.parent()?)?;
         let path = file.strip_prefix(root).ok()?.as_os_str().as_bytes();
-        let settings = read(&common(&git).join("config")).unwrap_or_default();
+        let settings = read(&common(&git).join("config"), TEXT).unwrap_or_default();
         let sha256 = String::from_utf8_lossy(&settings).lines().any(|l| {
             l.to_lowercase().split_whitespace().collect::<String>() == "objectformat=sha256"
         });
         let hash = if sha256 { 32 } else { 20 };
-        let index = read(&git.join("index"))?;
+        let index = read(&git.join("index"), LARGEST)?;
         let (found, rest) = holds(&index, path, hash)?;
         // a split index: most of its entries are in another file, `link`'s
+        // (one removed since is still among them)
         let shared = || {
             let link = rest.strip_prefix(b"link")?.get(4..4 + hash)?;
             let name: String = link.iter().map(|b| format!("{b:02x}")).collect();
-            let index = read(&git.join(format!("sharedindex.{name}")))?;
+            let index = read(&git.join(format!("sharedindex.{name}")), LARGEST)?;
             Some(holds(&index, path, hash)?.0)
         };
         Some(found || shared().unwrap_or(false))
@@ -109,37 +118,37 @@ fn holds<'a>(index: &'a [u8], path: &[u8], hash: usize) -> Option<(bool, &'a [u8
     Some((found, index.get(at..)?))
 }
 
-/// A `.gitignore` above `file`, the repository's own list or the user's
-/// names it (a pattern that only matches it isn't seen). True outside a
-/// repository, where nothing is to be ignored.
+/// git ignores `file`: a `.gitignore` above it says so, the repository's
+/// own list or the user's. True outside a repository, where nothing is to
+/// be ignored.
 #[must_use]
 pub fn ignores(file: &Path) -> bool {
-    let settings = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")));
-    ignored(file, settings.map(|d| d.join("git/ignore")))
+    ignored(file, |root| GitignoreBuilder::new(root).build_global().0)
 }
 
 /// `ignores`, with the user's list.
-pub(crate) fn ignored(file: &Path, own: Option<PathBuf>) -> bool {
+pub(crate) fn ignored(file: &Path, own: impl FnOnce(&Path) -> Gitignore) -> bool {
     let Some((root, git)) = file.parent().and_then(repository) else {
         return true;
     };
-    let name = file.file_name().unwrap_or_default().to_string_lossy();
-    let lists = file
-        .ancestors()
-        .skip(1)
-        .take_while(|d| d.starts_with(root))
-        .map(|d| d.join(".gitignore"));
-    lists
-        .chain([common(&git).join("info/exclude")])
-        .chain(own)
-        .filter_map(|f| read(&f))
-        .any(|text| {
-            String::from_utf8_lossy(&text)
-                .lines()
-                .any(|l| l.trim().trim_start_matches("**").trim_start_matches('/') == name)
+    let list = |dir: &Path, file: &Path| {
+        let mut list = GitignoreBuilder::new(dir);
+        for l in String::from_utf8_lossy(&read(file, TEXT)?).lines() {
+            let _ = list.add_line(None, l); // git passes over a bad one too
+        }
+        list.build().ok()
+    };
+    let above = file.ancestors().skip(1).take_while(|d| d.starts_with(root));
+    // the nearest list that says something of the file has it
+    above
+        .filter_map(|d| list(d, &d.join(".gitignore")))
+        .chain(list(root, &common(&git).join("info/exclude")))
+        .chain([own(root)])
+        .find_map(|l| match l.matched_path_or_any_parents(file, false) {
+            Match::None => None,
+            said => Some(said.is_ignore()),
         })
+        .unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -213,6 +222,59 @@ mod tests {
                 assert!(!tracks(&w.join("a/.rda.toml")), "{format} {setup:?}");
                 assert!(of("a/.rda.toml"));
             }
+        }
+    }
+
+    #[test]
+    fn what_a_repository_ignores() {
+        let d = tempfile::tempdir().unwrap();
+        let sub = d.path().join("a/b");
+        fs::create_dir_all(&sub).unwrap();
+        let f = sub.join(".x.local");
+        let said = |own: &str| {
+            ignored(&f, |root| {
+                let mut list = GitignoreBuilder::new(root);
+                list.add_line(None, own).unwrap();
+                list.build().unwrap()
+            })
+        };
+        assert!(said(""), "no repository");
+        git(d.path(), &["init", "-q"]);
+        fs::create_dir(sub.join(".git")).unwrap(); // no repository of its own
+        // the list at the top, the one in a, .git/info/exclude, the user's
+        for lists in [
+            ["", "", "", ""],
+            [".x.local", "", "", ""],
+            [".x.*", "", "", ""],
+            ["*.local\n", "", "", ""],
+            ["/.x.local", "", "", ""],
+            ["", "/.x.local", "", ""],
+            ["", "/b/.x.local", "", ""],
+            ["a/b/.x.local", "", "", ""],
+            ["b/.x.local", "", "", ""],
+            ["**/.x.local", "", "", ""],
+            [".x.*\n!.x.local", "", "", ""],
+            [".x.local", "!.x.local", "", ""],
+            ["!.x.local", ".x.local", "", ""],
+            ["b/", "", "", ""],
+            ["# .x.local", "", "", ""],
+            ["", "", ".x.local", ""],
+            ["!.x.local", "", ".x.local", ""],
+            ["", "", "", ".x.*"],
+            ["", "!.x.local", "", ".x.*"],
+        ] {
+            fs::write(d.path().join(".gitignore"), lists[0]).unwrap();
+            fs::write(d.path().join("a/.gitignore"), lists[1]).unwrap();
+            fs::create_dir_all(d.path().join(".git/info")).unwrap();
+            fs::write(d.path().join(".git/info/exclude"), lists[2]).unwrap();
+            fs::write(d.path().join(".git/own"), lists[3]).unwrap();
+            let git = Command::new("git")
+                .arg("-C")
+                .arg(d.path())
+                .args(["-c", "core.excludesFile=.git/own", "check-ignore", "-q"])
+                .arg(&f)
+                .status();
+            assert_eq!(said(lists[3]), git.unwrap().success(), "{lists:?}");
         }
     }
 
