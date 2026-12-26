@@ -1,3 +1,6 @@
+[workspace]
+members = ["crates/common"]
+
 [package]
 name = "rda"
 version = "0.57.0"

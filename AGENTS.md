@@ -35,6 +35,8 @@ opens, and the work in it is kept.
   (a language's: its `passes`).
 - Change a request or reply shape in only one of `src/` and
   `python/rda/`, or without a test.
+- Put anything of IDA in `crates/common`: gd, rda's sibling for Ghidra,
+  uses it too.
 - Block IDA's main thread: long work returns `continue` slices.
 - Give a partial or uncertain answer that reads like a whole one: fail,
   or say so in a note.

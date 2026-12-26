@@ -20,11 +20,11 @@ fail() {
 }
 
 check() {
-    cargo fmt --check
+    cargo fmt --all --check
     uvx -q "$ruff" check -q python tests docs/img
     uvx -q "$ruff" format -q --check python tests docs/img
-    cargo clippy -q --all-targets --locked -- -D warnings
-    cargo test -q --locked --lib --test files --test py --test docs
+    cargo clippy -q --workspace --all-targets --locked -- -D warnings
+    cargo test -q --workspace --locked --lib --test files --test py --test docs
 }
 
 # set_version FILE LINE: NEW for OLD in FILE's line that LINE (sed) finds

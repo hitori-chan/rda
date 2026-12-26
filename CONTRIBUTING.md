@@ -163,6 +163,10 @@ A change that breaks one needs a reason in
 - Rust 2024. `#[must_use]` on infallible accessors.
 - No `unwrap()` outside tests and `build.rs`. `error::Error` maps to the
   exit codes.
+- `crates/common` (`rda-common`) is what rda and [gd](README.md#also-try)
+  share. Nothing of IDA or Ghidra goes in it. gd names a commit of this
+  repository, so a change there reaches gd once gd takes the commit; run
+  gd's tests with it too.
 
 ### Python
 

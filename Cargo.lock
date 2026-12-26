@@ -472,6 +472,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rda-common"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "regex"
 version = "1.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
