@@ -66,11 +66,11 @@ sequenceDiagram
     C->>W: release the lease
 ```
 
-1. **Resolve the database** (`app.rs`, `store.rs`): `-d`, else the
+1. **Resolve the database** (`app.rs`, `store/`): `-d`, else the
    workspace's default, to an `.i64`.
 2. **Find its IDA process** in the nexus registry. When none holds it,
    rda takes the spawn lock and starts a worker under `setsid`, in `/`
-   (`nexus.rs`): IDA's Python doesn't start in a folder with a
+   (`nexus/`): IDA's Python doesn't start in a folder with a
    `sitecustomize.py`, as another's may have. It gets IDA's switches for
    a new database (`-R`, a cache's `-T` loader, a raw image's `-p` and
    `-b`). It takes the record of the process it started or of the
@@ -523,7 +523,7 @@ known only at run time, so the calls of `-[Cls sel]` are every send of
 
 clap reads a `-[Cls sel]` word as flags, so the CLI parses again with
 the positional values after `--` (`dash_values_last` in
-`src/cli/parse.rs`), as for an address a shell printed as a negative
+`src/cli/parse/`), as for an address a shell printed as a negative
 number.
 
 ### Go programs
@@ -812,15 +812,15 @@ Made on purpose; change them only with a reason.
 ```text
 src/main.rs        parse → settings and workspace → run → print; mimalloc allocates
 src/lib.rs         the crate: its modules; Linux only
-src/cli/           clap definitions (mod, commands); the grouped --help, examples (help); argv fixes, tips (parse)
+src/cli/           clap definitions (mod, commands); the grouped --help, examples (help); argv fixes (parse), what an argument was meant for (parse/tips)
 src/app.rs         flags, settings, workspace, output format, sessions; the database -d names
 src/error.rs       errors, and the exit codes they map to
 src/session/       one database's IDA process: spawn and lease (mod), calls and their slices, whose turn it is (watch), the recovery passes, the end of it (close), a database that doesn't open
 src/say.rs         notes and messages on stderr, words as a shell reads them back
-src/nexus.rs       ida-nexus protocol 11: registry, HTTP, leases, cancel, spawn
+src/nexus/         ida-nexus protocol 11: registry (mod), HTTP (wire), leases, what is run and cancelled (run), claims, spawn
 src/interrupt.rs   Ctrl-C, SIGTERM, SIGHUP: cancel the operation, then exit
 src/pkg.rs         the embedded package, written once by content hash
-src/store.rs       where databases live; input hashes; crash leftovers, replaced databases; when each was used; the workspaces used
+src/store/         where databases live (mod); input hashes and last exports (index); crash leftovers and replaced databases (aside); size, last use, removal (files); all there are, the workspaces used (known); what is put beside one (prepare)
 src/idacheck.rs    whether IDA can open a save: opened apart by idalib, IDA's log
 src/workspace.rs   .rda.toml, .rda.local.toml
 src/config.rs      settings: RDA_<KEY>, .rda.local.toml, .rda.toml, config.toml
@@ -828,8 +828,8 @@ src/kc.rs          kernelcaches: fileset entries, prelink plist, kext sets
 src/kcdiff.rs      two kernelcaches compared by image, from the files (diff images)
 src/dsc.rs         dyld shared caches: the images in the header, the subcaches
 src/fat.rs         fat Mach-O files: their slices, one taken out (open --arch)
-src/plan.rs        what IDA fetches against what the CLI filters, sorts, pages
-src/render.rs      output formats, key-value view, hexdump, addr view, tree
+src/plan/          what IDA fetches against what the CLI filters, sorts (order), pages, shows (fields)
+src/render/        output formats (mod): values as text, tables and key-value view, a row a line, C, assembly, hexdump, addr view, tree (code)
 src/hex.rs         bytes as hex text, and back
 src/background.rs  builds that go on after their command: jobs, status, stop
 src/worker.rs      what an IDA process runs, from its record and /proc; busy or stuck; pidfd signals

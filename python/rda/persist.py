@@ -47,7 +47,7 @@ import zlib
 from . import hooks
 
 FORMAT = 2
-KINDS = ("ctext", "operands", "text", "accesses")  # what is kept (the CLI knows them too: store.rs's KEPT)
+KINDS = ("ctext", "operands", "text", "accesses")  # what is kept (the CLI knows them too: store::KEPT)
 EDITS = 2000  # edits a build is worth carrying over with: past them, it starts over
 _kinds: dict = {}
 # the save the kept builds hold for (`stamp`), and each kind's revision and

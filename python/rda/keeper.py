@@ -291,7 +291,7 @@ def status() -> dict:
 
 
 def keep_previous(idb: str | None) -> str | None:
-    """Keep `idb`'s save as `<idb>.prev` (as rda's store.rs `keep_prev`): a
+    """Keep `idb`'s save as `<idb>.prev` (as `store::keep_prev`): a
     link, IDA writing each save to a new file, else a copy. The path, or
     None: no save, or it could not be kept."""
     if not idb or not os.path.isfile(idb):
