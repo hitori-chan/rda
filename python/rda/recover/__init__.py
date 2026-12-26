@@ -318,21 +318,20 @@ def recover(args: dict) -> dict:
     `continue` until done. `waited`: the background process the CLI
     waited for, which was to run the same."""
     if args.get("waited") in ENDED:
-        return {"data": {"recovered": recorded().get("stats", {}), "ended": True}}
+        return {"data": {"ended": True}}
     if args.get("final"):  # after IDA's last analysis: a kernelcache's types methods late
         from .. import annot
 
         try:
-            done = lang.final()
+            lang.final()
             if annot.is_running() and (table := unwind.windows()):  # that analysis ended some at a call again
                 from . import moved
 
                 moved.whole(table)
         except Exception as e:  # noqa: BLE001 - as a pass's
             _failed("final", "types IDA gave late", e)
-            done = {}
         annot.settle()  # what `rda export` compares with
-        return {"data": done}
+        return {"data": {}}
     if args.get("decline"):  # `rda open --no-recover`: plain IDA, and no reminders
         from .. import annot
 
@@ -340,7 +339,7 @@ def recover(args: dict) -> dict:
             _record({"passes": {}, "declined": True})
         ida_auto.auto_wait()
         annot.settle()
-        return {"data": {"recovered": {}, "declined": True}}
+        return {"data": {}}
     todo = args.get("todo")
     if todo is None:
         todo = due(bool(args.get("force")))
@@ -348,7 +347,7 @@ def recover(args: dict) -> dict:
             linuxtypes.name_kernel(kernel["path"], kernel.get("crc"))
             todo = [name for name, *_ in passes() if name in {*todo, "btf"}]
         if not todo:
-            return {"data": {"recovered": recorded().get("stats", {}), "skipped": True}}
+            return {"data": {}}
     step = int(args.get("step") or 0)
     stats = dict(args.get("stats") or {})
     from .. import annot
@@ -396,4 +395,4 @@ def recover(args: dict) -> dict:
     failed = {**{k: v for k, v in rec.get("failed", {}).items() if k not in todo}, **failed}
     left = {"declined": True} if rec.get("declined") and len(todo) < len(every) else {}  # `--btf` alone: still so
     _record({"passes": done, "stats": merged, **({"failed": failed} if failed else {}), **left})
-    return {"data": {"recovered": stats, "passes": todo}}
+    return {"data": {}}

@@ -115,20 +115,19 @@ class Cxx(lang.Language):
         ("calls", 7, "virtual calls' prototypes", pass_calls, {"c"}),  # 2: through a vtable the code names too
     )
 
-    def final(self) -> dict:
+    def final(self) -> None:
         """A kernelcache's types' methods, typed late: `this` again."""
         from ..recover import recorded
 
-        fixed = 0
-        if "types" in recorded().get("passes", {}):
-            m = current()
-            fixed = types.fix_this(m) + types.from_names(m)
-            ida_auto.auto_wait()  # what the new types queued: the database is left idle
-            if fixed:
-                from ..decomp import forget
+        if "types" not in recorded().get("passes", {}):
+            return
+        m = current()
+        fixed = types.fix_this(m) + types.from_names(m)
+        ida_auto.auto_wait()  # what the new types queued: the database is left idle
+        if fixed:
+            from ..decomp import forget
 
-                forget()
-        return {"this_fixed": fixed}
+            forget()
 
 
 language = Cxx()

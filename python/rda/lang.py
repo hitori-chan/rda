@@ -76,9 +76,8 @@ class Language:
         the references the language's own tables make, with a note."""
         return items
 
-    def final(self) -> dict:
-        """After IDA's last analysis of a new database: what changed."""
-        return {}
+    def final(self) -> None:
+        """After IDA's last analysis of a new database."""
 
 
 def languages() -> tuple:
@@ -155,9 +154,7 @@ def leave_out(items: list, ea: int) -> list:
     return items
 
 
-def final() -> dict:
-    """What each language changed after IDA's last analysis."""
-    out: dict = {}
+def final() -> None:
+    """What each language does after IDA's last analysis."""
     for la in languages():
-        out.update(la.final())
-    return out
+        la.final()
