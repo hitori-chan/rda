@@ -181,9 +181,17 @@ impl Config {
             let bad = |what: String| Error::Config(format!("{}: {what}", f.display()));
             let mut unknown = Vec::new();
             unread(&t, "", &mut unknown);
-            if !unknown.is_empty() {
+            if let Some(first) = unknown.first() {
+                // `cfg unset --local` writes the shared file alone, and no
+                // command names a key in quotes
+                let local = if workspace { " --local" } else { "" };
+                let hint = if f.ends_with(crate::workspace::LOCAL) || first.contains('"') {
+                    String::new()
+                } else {
+                    format!("; `rda cfg unset {first}{local}` takes it out")
+                };
                 return Err(bad(format!(
-                    "unknown setting {} (settings: {}; aliases go under [db])",
+                    "unknown setting {} (settings: {}; aliases go under [db]){hint}",
                     unknown.join(", "),
                     names()
                 )));
@@ -393,9 +401,8 @@ pub fn source_text(s: &Source) -> String {
 
 /// Set (`Some`) or remove (`None`) `key` in the file `path`; the rest of
 /// the file as it was (comments, order, layout).
-pub fn write_key(path: &Path, key: &str, value: Option<&str>) -> Result<()> {
-    let k = find_key(key)
-        .ok_or_else(|| Error::Usage(format!("unknown setting {key:?} (settings: {})", names())))?;
+pub fn write_key(path: &Path, key: &str, value: &str) -> Result<()> {
+    let k = find_key(key).ok_or_else(|| unknown_key(key))?;
     let _one = crate::pkg::lock(path);
     let mut doc = read_doc(path)?;
     let (last, parents) = key.rsplit_once('.').map_or((key, ""), |(a, b)| (b, a));
@@ -407,19 +414,51 @@ pub fn write_key(path: &Path, key: &str, value: Option<&str>) -> Result<()> {
             .as_table_like_mut()
             .ok_or_else(|| Error::Config(format!("{}: {p} is not a table", path.display())))?;
     }
-    match value {
-        Some(v) if k.kind == Kind::Number => set_value(
-            cur,
-            last,
-            v.parse::<i64>()
-                .map_err(|_| Error::Usage(format!("{key} takes a number, not {v:?}")))?,
-        ),
-        Some(v) => set_value(cur, last, v),
-        None => {
-            cur.remove(last);
-        }
+    if k.kind == Kind::Number {
+        let n = value
+            .parse::<i64>()
+            .map_err(|_| Error::Usage(format!("{key} takes a number, not {value:?}")))?;
+        set_value(cur, last, n);
+    } else {
+        set_value(cur, last, value);
     }
     write_doc(path, &doc)
+}
+
+/// Takes `key` out of the file at `path`: one no setting has too, which
+/// stops every other command.
+pub fn unset_key(path: &Path, key: &str) -> Result<()> {
+    let _one = crate::pkg::lock(path);
+    let mut stray = Vec::new();
+    unread(&read_table(path)?, "", &mut stray);
+    // no other: `db` is every alias
+    if find_key(key).is_none() && !stray.iter().any(|k| k == key) {
+        return Err(unknown_key(key));
+    }
+    let mut doc = read_doc(path)?;
+    if remove(doc.as_table_mut(), key) {
+        write_doc(path, &doc)?;
+    }
+    Ok(())
+}
+
+/// Removes `key` (`a.b`), and a table left empty: whether it was there.
+fn remove(t: &mut dyn toml_edit::TableLike, key: &str) -> bool {
+    let Some((first, rest)) = key.split_once('.') else {
+        return t.remove(key).is_some();
+    };
+    let Some(under) = t.get_mut(first).and_then(|i| i.as_table_like_mut()) else {
+        return false;
+    };
+    let had = remove(under, rest);
+    if had && under.is_empty() {
+        t.remove(first);
+    }
+    had
+}
+
+fn unknown_key(key: &str) -> Error {
+    Error::Usage(format!("unknown setting {key:?} (settings: {})", names()))
 }
 
 /// The file `p` to edit (empty when there is none): what rda writes into
@@ -526,17 +565,39 @@ mod tests {
     fn write_and_read_back() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("c.toml");
-        write_key(&p, "timeout.call", Some("7")).unwrap();
-        write_key(&p, "nexus.cmd", Some("/x/ida-nexus")).unwrap();
+        write_key(&p, "timeout.call", "7").unwrap();
+        write_key(&p, "nexus.cmd", "/x/ida-nexus").unwrap();
         let t = read_table(&p).unwrap();
         assert_eq!(
             lookup(&t, "timeout.call").map(value_text).as_deref(),
             Some("7")
         );
-        write_key(&p, "timeout.call", None).unwrap();
+        unset_key(&p, "timeout.call").unwrap();
         assert!(lookup(&read_table(&p).unwrap(), "timeout.call").is_none());
-        assert!(write_key(&p, "nope", Some("1")).is_err());
-        assert!(write_key(&p, "limit", Some("x")).is_err());
+        assert!(write_key(&p, "nope", "1").is_err());
+        assert!(write_key(&p, "limit", "x").is_err());
+    }
+
+    #[test]
+    fn a_key_nothing_reads_goes_too() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("c.toml");
+        let kept = "# mine\nlimit = 5\n";
+        std::fs::write(&p, format!("{kept}[old]\none = \"x\"\ntwo = 2\n")).unwrap();
+        let why = Config::read(&p, &[]).unwrap_err().to_string();
+        assert!(why.contains("unknown setting old.one, old.two"), "{why}");
+        assert!(
+            why.ends_with("`rda cfg unset old.one` takes it out"),
+            "{why}"
+        );
+        unset_key(&p, "old.one").unwrap();
+        unset_key(&p, "old.two").unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), kept);
+        Config::read(&p, &[]).unwrap();
+        assert!(unset_key(&p, "old.two").is_err());
+        unset_key(&p, "timeout.call").unwrap(); // a setting's, though not there
+        std::fs::write(&p, "[db]\nhello = \"/x/hello\"\n").unwrap();
+        assert!(unset_key(&p, "db").is_err() && unset_key(&p, "db.hello").is_err());
     }
 
     #[test]
@@ -545,15 +606,15 @@ mod tests {
         let p = d.path().join(".rda.toml");
         let text = "# settings\nlimit = 100 # rows\n\n[timeout]\ncall = 5\n\n# a rule\n[[fold]]\nname = \"x\"\nmatch = \"\"\"\na;\n\"\"\"\nreplace = \"\"\n";
         std::fs::write(&p, text).unwrap();
-        write_key(&p, "limit", Some("200")).unwrap();
-        write_key(&p, "timeout.call", Some("7")).unwrap();
+        write_key(&p, "limit", "200").unwrap();
+        write_key(&p, "timeout.call", "7").unwrap();
         let got = std::fs::read_to_string(&p).unwrap();
         assert_eq!(
             got,
             text.replace("100 #", "200 #")
                 .replace("call = 5", "call = 7")
         );
-        write_key(&p, "timeout.call", None).unwrap();
+        unset_key(&p, "timeout.call").unwrap();
         assert!(!read_doc(&p).unwrap().to_string().contains("call"));
     }
 

@@ -695,6 +695,9 @@ fn elf_py_formats_errors() {
     std::fs::write(&ws, format!("{was}[worker]\nstray = \"hello\"\nidel = 3\n")).unwrap();
     let unknown = "/.rda.toml: unknown setting worker.idel, worker.stray (settings: ";
     e.fails("fn ls", 1, &[unknown, "aliases go under [db]"]);
+    e.ok("cfg unset worker.idel --local");
+    e.ok("cfg unset worker.stray --local");
+    assert_eq!(std::fs::read_to_string(&ws).unwrap(), was);
     std::fs::write(&ws, format!("{was}[nexus]\ncmd = \"./run-me\"\n")).unwrap();
     let program = "nexus.cmd names a program, which no workspace sets";
     e.fails("fn ls", 1, &["/.rda.toml: ", program]);

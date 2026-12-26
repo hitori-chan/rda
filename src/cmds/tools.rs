@@ -316,7 +316,7 @@ pub fn cfg(app: &App, action: Option<&CfgCmd>) -> Result<String> {
                 return Err(Error::Usage(config::not_here(key)));
             }
             let file = file_for(*local);
-            config::write_key(&file, key, Some(value))?;
+            config::write_key(&file, key, value)?;
             Ok(message(
                 app,
                 &format!("{key} = {value} ({})", file.display()),
@@ -324,7 +324,7 @@ pub fn cfg(app: &App, action: Option<&CfgCmd>) -> Result<String> {
         }
         Some(CfgCmd::Unset { key, local }) => {
             let file = file_for(*local);
-            config::write_key(&file, key, None)?;
+            config::unset_key(&file, key)?;
             Ok(message(app, &format!("{key} unset ({})", file.display())))
         }
     }

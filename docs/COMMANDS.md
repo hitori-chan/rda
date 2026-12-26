@@ -1206,7 +1206,7 @@ rda batch [FILE | -] [--keep-going]
 | `cfg ls`, or `cfg` | list every [setting](USAGE.md#settings): `key`, `value`, `source`, `doc` |
 | `cfg get KEY` | print one setting's value |
 | `cfg set KEY VALUE [--local]` | set it in the global config file; `--local`: in the workspace's |
-| `cfg unset KEY [--local]` | remove it |
+| `cfg unset KEY [--local]` | remove it, or a line rda has no setting for |
 
 ### rda doctor
 

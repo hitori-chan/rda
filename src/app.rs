@@ -5,7 +5,7 @@ use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use crate::cli::Cli;
+use crate::cli::{CfgCmd, Cli, Commands};
 use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::render::Format;
@@ -30,7 +30,15 @@ impl App {
             std::env::current_dir().map_err(|e| Error::Other(format!("current directory: {e}")))?;
         let dir = workspace::find(&cwd);
         let ws = Workspace::load(dir)?;
-        let config = Config::load(&ws.files)?;
+        // what `cfg unset` takes out may be what is wrong with it
+        let unset = matches!(
+            &cli.command,
+            Commands::Cfg {
+                action: Some(CfgCmd::Unset { .. })
+            }
+        );
+        let config = Config::load(&ws.files)
+            .or_else(|e| if unset { Ok(Config::default()) } else { Err(e) })?;
         Ok(App {
             cli,
             config,
