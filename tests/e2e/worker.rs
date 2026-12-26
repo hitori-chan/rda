@@ -1562,6 +1562,20 @@ rda._checked.clear()
         self.0.file("stopped")
     }
 
+    /// `xref to compute` stopped by SIGTERM in `slots`, and the background
+    /// process in it: a command started now has to wait for its turn. One
+    /// started before that would find IDA free.
+    #[track_caller]
+    fn goes_on(&self) -> String {
+        let err = self.stop("xref to compute", "slots", libc::SIGTERM);
+        let t0 = Instant::now();
+        while self.log().matches("slots\n").count() < 2 {
+            assert!(t0.elapsed() < Duration::from_secs(30), "{}", self.log());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        err
+    }
+
     /// What goes on in the background, as `rda status` says.
     fn building(&self) -> String {
         let r = self.0.rows("status");
@@ -1603,7 +1617,7 @@ fn the_passes_sigterm_stops_go_on() {
         }
     };
     p.due();
-    let err = p.stop("xref to compute", "slots", libc::SIGTERM);
+    let err = p.goes_on();
     has(&err, &[LEFT, "error: interrupted"]);
     let b = p.building();
     assert!(b.starts_with("recovery passes"), "{b}");
@@ -1669,7 +1683,7 @@ fn what_goes_on_after_sigterm_stops() {
     assert!(!p.log().contains("rodata done"), "{}", p.log());
 
     p.due();
-    p.stop("xref to compute", "slots", libc::SIGTERM);
+    p.goes_on();
     let mut c = p.start("xref to compute", "waits");
     p.until("waits", QUEUED);
     e.ok("close --no-save");
