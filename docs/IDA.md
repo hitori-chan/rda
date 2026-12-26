@@ -179,7 +179,7 @@ B-tree's header page holds "B-tree v2" at offset 19, and `isTreeOpen` at
 
 ### Microcode
 
-As it is first made (`MMAT_GENERATED`, `micro.py`) it has each access as
+As it is first made (`MMAT_GENERATED`, `micro/`) it has each access as
 an `ldx` or `stx` with its instruction's address, a few ms a function;
 later stages drop loads nothing uses. In it:
 

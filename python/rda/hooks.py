@@ -264,7 +264,7 @@ class _Hooks(ida_idp.IDB_Hooks):
         return 0
 
     def renamed(self, ea, *args):
-        if _hexrays[0] and args and not args[0]:  # a label of Hex-Rays' own, taken back (micro.py)
+        if _hexrays[0] and args and not args[0]:  # a label of Hex-Rays' own, taken back (micro/)
             return 0
         _rev["names"] += 1
         _shown(ea)

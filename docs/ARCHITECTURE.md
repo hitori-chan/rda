@@ -765,7 +765,7 @@ Made on purpose; change them only with a reason.
   names in an order that never gives one while another address has it, a
   ring of swapped names through one of rda's (`rda_swap_…`).
 - **Two readers follow computed addresses**: AArch64's instructions
-  (`a64.py`), and Hex-Rays' microcode for the rest (`micro.py`). The
+  (`a64.py`), and Hex-Rays' microcode for the rest (`micro/`). The
   microcode is one form for all processors, but takes twice the time on
   AArch64, and says less of pointer authentication, which is most of a
   kext's code. Both give the same tuples to one pass (`regflow.py`), and
@@ -855,7 +855,7 @@ python/rda/        the package in IDA
   decomp printed   Hex-Rays: set up, its time, its caches; the C as lines of text
   dec cases omitted   the dec command; --case; what of the code the C leaves out
   info code refs reftree funcs xrefs fields derefs addrs callargs ctext data layout
-  a64 micro        what a function accesses through addresses it computes, for addrs: from AArch64's instructions, from Hex-Rays' microcode
+  a64 micro/       what a function accesses through addresses it computes, for addrs: from AArch64's instructions, from Hex-Rays' microcode, read as short steps (steps), then followed (follow)
   syms search rawtext   more read commands
   codeindex operands   the indexes find insn and find const search: instruction text, operand values
   edit ltypes lvars tags patch   the writes

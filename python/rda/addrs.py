@@ -6,7 +6,7 @@ bytes there. And those at an offset from any pointer (`through`).
 
 What a function accesses comes from one of two readers, the same tuples
 (regflow.py) from both: AArch64's instructions (a64.py), and Hex-Rays'
-microcode for every other processor it decompiles (micro.py).
+microcode for every other processor it decompiles (micro/).
 
 A register's value (affine.Form) follows the function's blocks: kept where
 every way in agrees, one of several where branches differ, a pointer or a

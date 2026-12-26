@@ -1,6 +1,6 @@
 """What a function's registers hold as addresses, block by block: the pass
 over its flow that both of `addrs.py`'s readers share, AArch64's
-instructions (`a64.py`) and Hex-Rays' microcode (`micro.py`).
+instructions (`a64.py`) and Hex-Rays' microcode (`micro/`).
 
 A state maps a register (or a stack slot) to its value (affine.Form),
 kept where every way into a block agrees; a pointer or a counter stepping
