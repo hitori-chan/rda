@@ -34,7 +34,7 @@ import traceback
 # Importing a module registers its commands.
 from . import (  # noqa: F401
     annot,
-    binexport,
+    builds,
     classes,
     code,
     ctext,
@@ -67,7 +67,7 @@ from . import (  # noqa: F401
 )
 from .registry import COMMANDS
 
-_QUIET = {"recover", "status", "py", "keeper_stop", "keeper_leave", "keeper_saved", "kc_load", "dsc_load", "binexport"}
+_QUIET = {"recover", "status", "py", "keeper_stop", "keeper_leave", "keeper_saved", "kc_load", "dsc_load"}
 _OWN_ANALYSIS = {
     "recover",
     "status",
@@ -84,7 +84,7 @@ _DRAIN = 2.0  # seconds of IDA's queued analysis a command runs before it answer
 _ROOTLESS = {"keeper_stop", "export", "sym_unrecorded"}  # what a process whose database has no root node still does
 _checked: list = []  # the recovery passes were checked in this process
 READS = {  # what a command's answer rests on, of what recovery passes change (recover.changes()); others: all
-    **dict.fromkeys(("fn_ls", "fn_gaps", "fn_hashes", "fn_code", "fn_symbols"), {"functions"}),
+    **dict.fromkeys(("fn_ls", "fn_gaps"), {"functions"}),
     "fn_get": {"functions", "refs"},  # its references and calls, counted
     **dict.fromkeys(("dis", "find_insn", "find_sysreg"), {"code"}),
     **dict.fromkeys(("dec", "fn_mem", "find_c", "lvar_ls"), {"c"}),
@@ -105,6 +105,7 @@ READS = {  # what a command's answer rests on, of what recovery passes change (r
     **dict.fromkeys(("export", "baseline_dump", "sym_unrecorded"), set()),
     "revision": set(),  # of the database as it is
     **dict.fromkeys(("places", "placed"), {"functions", "refs"}),
+    **dict.fromkeys(("fingerprints", "fingerprints_out"), {"functions", "refs"}),
 }
 
 
@@ -118,7 +119,6 @@ _READ_ONLY = {
     "keeper_saved",
     "export",
     "baseline_dump",
-    "binexport",
     "find_crypto",
 }
 

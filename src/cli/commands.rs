@@ -967,7 +967,7 @@ pub enum DiffCmd {
         #[command(flatten)]
         q: QueryOpts,
     },
-    /// Match every function with OTHER's (BinDiff)
+    /// Match every function with OTHER's
     Prog {
         /// The other database: an alias or a path, as -d takes
         #[arg(long, value_name = "OTHER")]

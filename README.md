@@ -58,8 +58,9 @@ IDA's GUI.
 - **[Undo and replay](docs/GUIDE.md#keep-your-work-across-rebuilds)**:
   changes can be undone, and your work exports as commands that rebuild
   it on a fresh database.
-- **[Builds compared](docs/GUIDE.md#compare-two-builds)**: functions
-  matched with BinDiff, and two whole kernelcaches in under a second.
+- **[Builds compared](docs/GUIDE.md#compare-two-builds)**: every
+  function matched with another build's, stripped or not, and two whole
+  kernelcaches in under a second.
 - **[Python](docs/GUIDE.md#script-with-python)** when no command answers:
   `rda py 'CODE'` runs in the database's IDA process, and prints rows as
   the commands do.

@@ -90,18 +90,6 @@ pub const KEYS: &[Key] = &[
         "a directory: `rda py -F NAME` runs NAME(.py) from it, and Python imports from it",
     ),
     key(
-        "diff.bindiff",
-        Kind::Program,
-        "bindiff",
-        "the BinDiff program",
-    ),
-    key(
-        "diff.binexport",
-        Kind::Program,
-        "/opt/bindiff/plugins/idapro/binexport12_ida.so",
-        "BinExport's IDA plugin",
-    ),
-    key(
         "patch.llvm_mc",
         Kind::Program,
         "llvm-mc",
@@ -184,7 +172,10 @@ impl Config {
     /// then `.rda.local.toml`, which wins). A key nothing reads is an error:
     /// a setting's name mistyped, an alias outside `[db]`.
     pub fn load(local: &[PathBuf]) -> Result<Config> {
-        let global = global_file();
+        Config::read(&global_file(), local)
+    }
+
+    fn read(global: &Path, local: &[PathBuf]) -> Result<Config> {
         let read = |f: &Path, workspace: bool| -> Result<toml::Table> {
             let t = read_table(f)?;
             let bad = |what: String| Error::Config(format!("{}: {what}", f.display()));
@@ -206,7 +197,7 @@ impl Config {
             }
         };
         Ok(Config {
-            global: read(&global, false)?,
+            global: read(global, false)?,
             local: local
                 .iter()
                 .map(|f| Ok((f.clone(), read(f, true)?)))
@@ -510,7 +501,7 @@ mod tests {
         )
         .unwrap();
         std::fs::write(&local, format!("limit = 9\n{}", rule("l"))).unwrap();
-        let c = Config::load(&[shared.clone(), local.clone()]).unwrap();
+        let c = Config::read(&d.path().join("none"), &[shared.clone(), local.clone()]).unwrap();
         assert_eq!(c.get("limit"), ("9".into(), Source::File(local)));
         assert_eq!(c.get("timeout.call"), ("7".into(), Source::File(shared)));
         let names: Vec<String> = c.folds(None).unwrap().into_iter().map(|f| f.name).collect();
@@ -586,7 +577,7 @@ replace = ""
 "#,
         )
         .unwrap();
-        let c = Config::load(std::slice::from_ref(&p)).unwrap();
+        let c = Config::read(&d.path().join("none"), std::slice::from_ref(&p)).unwrap();
         let names = |a: Option<&str>| -> Vec<String> {
             c.folds(a).unwrap().into_iter().map(|f| f.name).collect()
         };
@@ -595,7 +586,7 @@ replace = ""
         assert_eq!(names(Some("kext")), ["debug"]);
         assert_eq!(names(None), ["debug"]); // a database no alias names
         std::fs::write(&p, "[[fold]]\nname = \"x\"\nmatch = \"a;\"\nreplace = 1\n").unwrap();
-        let e = Config::load(std::slice::from_ref(&p))
+        let e = Config::read(&d.path().join("none"), std::slice::from_ref(&p))
             .unwrap()
             .folds(None)
             .unwrap_err();

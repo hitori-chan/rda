@@ -16,7 +16,7 @@ says what comes next, and what was declined.
 ## Set up
 
 You need all that [Install](docs/INSTALL.md) lists (the tests use
-BinDiff, BinExport and `llvm-mc` too), [uv](https://docs.astral.sh/uv/)
+`llvm-mc` too), [uv](https://docs.astral.sh/uv/)
 for ruff, and a C compiler (`cc`).
 
 ```sh
@@ -66,7 +66,7 @@ with their directories in memory. Where `/tmp` isn't, set
 
 GitHub runs `./scripts/dev.sh check` on each push to `main` and each pull
 request. The e2e tests need IDA, so run those yourself: without IDA,
-ida-nexus, BinDiff or `llvm-mc` they fail. Their harness,
+ida-nexus or `llvm-mc` they fail. Their harness,
 `tests/e2e/main.rs`, gives each test a workspace and directories of its
 own. A fixture's source says how it was built. One file per subject:
 

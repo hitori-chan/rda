@@ -330,8 +330,6 @@ and are relative to the file holding them.
 | `worker.idle` | `1800` | seconds an IDA process rda started waits for a command before it exits; stuck that long, it is stopped without saving |
 | `worker.max` | `0` | with this many IDA processes up, starting one closes the longest idle first; `0` = only when memory is short |
 | `nexus.cmd` | `ida-nexus` | the ida-nexus program; like the next three, not from a workspace |
-| `diff.bindiff` | `bindiff` | the BinDiff program |
-| `diff.binexport` | `/opt/bindiff/plugins/idapro/binexport12_ida.so` | BinExport's IDA plugin |
 | `patch.llvm_mc` | `llvm-mc` | LLVM's assembler, for `patch asm` |
 | `scripts_dir` | | a directory `rda py -F NAME` finds scripts in and `rda py` code imports from |
 
@@ -368,6 +366,6 @@ and are relative to the file holding them.
 | `py/<hash>/` | rda's Python package |
 | `maps/`, `sites/` | each database's segments and virtual call sites |
 | `ctext/`, `operands/`, `text/`, `accesses/` | the C `find c` decompiled and the code's indexes, by save |
-| `diff/`, `export/` | pairs of databases' matches, and a cache's BinExport files, by save |
+| `diff/` | pairs of databases' matches, by save |
 | `check/`, `fresh/` | scratch copies: a save being checked, a fresh analysis for `export --fresh` |
 | `workers/`, `jobs/` | what each IDA process runs, and each background build |

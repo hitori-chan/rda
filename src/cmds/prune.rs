@@ -490,8 +490,7 @@ fn holds_open(dir: &Path, is_open: &dyn Fn(&Path) -> bool) -> bool {
 }
 
 /// What `persist.py` kept (`<cache>/rda/<kind>/<key>/meta.json`), and the
-/// matches and exports `diff` did (`diff/<key>-<key>/meta.json`,
-/// `export/<key>/meta.json`), that no command will
+/// matches `diff` found (`diff/<key>-<key>/meta.json`), that no command will
 /// read again: a database of theirs is gone, or was saved since (by another
 /// process than the one that wrote them, or after a change). A folder with
 /// no record, a writer's that stopped, once old.
@@ -499,15 +498,10 @@ fn stale_builds(is_open: &dyn Fn(&Path) -> bool) -> Vec<Kept> {
     let mut out = Vec::new();
     let two = &[("idb", "stamp"), ("other", "other_stamp")][..];
     let kept = store::KEPT.map(|(dir, kind, what)| (dir, kind, what, &two[..1]));
-    for (sub, kind, what, of) in kept.into_iter().chain([
-        ("diff", "diff", "the matches", two),
-        (
-            super::matches::EXPORTS,
-            "export",
-            "BinExport's file",
-            &two[..1],
-        ),
-    ]) {
+    for (sub, kind, what, of) in kept
+        .into_iter()
+        .chain([("diff", "diff", "the matches", two)])
+    {
         let root = crate::pkg::cache_dir().join(sub);
         for e in std::fs::read_dir(root).into_iter().flatten().flatten() {
             let dir = e.path();
@@ -607,11 +601,6 @@ fn counted(out: &[Gone]) -> (String, String) {
             "diff",
             "matches kept for an older save",
             "matches kept for older saves",
-        ),
-        (
-            "export",
-            "BinExport file kept for an older save",
-            "BinExport files kept for older saves",
         ),
         (
             "check",

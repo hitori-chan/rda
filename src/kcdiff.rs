@@ -8,6 +8,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::Hash;
 use std::path::Path;
 
+use rda_common::matching::symbols::symbol_key;
+
 use crate::error::{Error, Result};
 use crate::kc::{self, load_commands, u32_le, u64_le};
 
@@ -274,15 +276,6 @@ fn layout(d: &[u8], at: usize) -> (Vec<Section>, Vec<Segment>) {
 fn key(name: &str) -> Option<String> {
     let name = symbol_key(name);
     (!name.is_empty() && !name.starts_with("_OUTLINED_FUNCTION_")).then(|| name.to_string())
-}
-
-/// `name` without the number a link gives a local symbol's copy (`….4105`),
-/// another in each build.
-#[must_use]
-pub fn symbol_key(name: &str) -> &str {
-    name.rsplit_once('.')
-        .filter(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-        .map_or(name, |(s, _)| s)
 }
 
 /// Where a branch at instruction `i` goes, in instructions, and the bits

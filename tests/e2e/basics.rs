@@ -586,11 +586,6 @@ fn elf_py_formats_errors() {
     ] {
         e.fails(&format!("py \"{code}\""), 1, tips);
     }
-    // a path in an IDC expression, as BinExport is called with
-    let idc = "import ida_expr\nv = ida_expr.idc_value_t()\n\
-        ida_expr.eval_idc_expr(v, BADADDR, rda.binexport.idc(args[0]))\nv.c_str()";
-    let path = "/home/zo\u{eb} \"q\"/a\\b";
-    assert_eq!(e.ok(&["py", idc, "--", path]).trim(), path);
     let own = e.run("py \"raise AttributeError('mine')\"");
     assert!(!own.err.contains("tip:"), "{own:?}");
     // the workspace's script directory: -F NAME runs NAME.py from it, and

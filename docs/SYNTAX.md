@@ -188,5 +188,5 @@ both. `-o FORMAT` picks one command's format, and the `format`
 | 1 | an error |
 | 2 | a usage error |
 | 3 | the IDA process or the transport to it |
-| 4 | something needed is missing (IDA, ida-nexus, BinDiff) |
+| 4 | something needed is missing (IDA, ida-nexus, `llvm-mc`) |
 | 130 | interrupted |

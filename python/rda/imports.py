@@ -149,6 +149,14 @@ def _is_stub(f: int, t: int) -> bool:
     return _in_stubs(f) or _ida_named(f) or _symbol(f) == _symbol(t)
 
 
+def imported(f: int) -> int | None:
+    """The import the function `f` is a stub of (None: it is none)."""
+    t = ida.thunk_target(f)
+    if t is None or ida.foreign(t) or not ida.is_extern(ida.seg(t)) or not _is_stub(f, t):
+        return None
+    return t
+
+
 def _in_stubs(f: int) -> bool:
     si = ida.seg(f)
     return si is not None and bool(_STUBS.search(si.get_name() or ""))

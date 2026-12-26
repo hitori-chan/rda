@@ -78,7 +78,6 @@ here are in `python/rda/`.
   `ida_regfinder.invalidate_regfinder_cache`.
 - IDA raises `ValueError` for a structure it can't lay out with a member
   more.
-- BinExport exports imports as functions.
 - **`xrefblk_t` is one object** that moves on: a list of the references it
   yields (`ida.refs_to`) is the last one over and over. Take `x.frm` as they
   come.

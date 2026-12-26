@@ -598,33 +598,46 @@ Exports of 97 real databases (2026-12-22):
 
 ### Diffing
 
-BinDiff is right more often on one kext of a kernelcache than on all of
-it, and two kernelcaches compare from their files without IDA.
+How `diff prog`'s matcher (`crates/common`) does beside BinDiff 8, on
+stripped programs neither was tuned on. The symbols that name one
+function on each side are the truth. *Found*: those of them matched
+right. *Wrong*: matches the truth has with another function.
 
-- **BinDiff 8** matches two builds of the kext in 1.0 s: 3,067 of 3,616
-  and 4,337 functions. Structural matches between differently named
-  functions are often wrong. **Diaphora 3.4.2** didn't finish in 40
-  minutes.
+| Pair | Truth | BinDiff 8: found, wrong | rda: found, wrong |
+|---|---|---|---|
+| Lua 5.4.0 and 5.4.7 (gcc, x86-64) | 653 | 0.916, 56 | 0.986, 3 |
+| Lua 5.3.6 and 5.4.7 (gcc) | 550 | 0.746, 154 | 0.938, 3 |
+| Lua 5.4.7, by gcc and by clang | 626 | 0.677, 203 | 0.558, 4 |
+| SQLite 3.45.1 and 3.48.0 (clang) | 1,765 | 0.956, 71 | 0.998, 2 |
+| ninja 1.10.2 and 1.12.1 (C++) | 360 | 0.837, 28 | 0.886, 2 |
+
+The programs were compiled again for rda's column, so a function or two
+differ. On more of Apple's kexts, read by Ghidra: [gd's
+research](https://github.com/hitori-chan/gd/blob/main/docs/RESEARCH.md#matching-two-builds).
+
+- **Across compilers** BinDiff finds more, and one in three of its
+  matches there is wrong.
+- **Two kernelcaches' databases** (macOS 14.8.3 and 27.3, the kernel and
+  9 kexts of each: 32,089 and 37,048 functions). Without their symbols,
+  class names and vtables 87 % of the 15,932 functions known on both
+  sides are found, and 476 of 27,606 matches are wrong. AGXG15C alone,
+  2,715 and 3,352 functions: 88 %, 63 of 2,135 wrong. With the symbols
+  2,271 of its functions have a match.
+- **The time**, on a busy machine: 33 s for AGXG15C (BinDiff: 79 s), 291 s
+  for all (BinDiff 805 s, for 27,000 functions each). The pairs above take
+  3 to 16 s.
+- **What counts as changed**: every bit of some 14,000 instructions
+  flipped, one at a time (x86, ARM, Thumb, AArch64; 398,000 flips). The
+  hash changes whenever Capstone's text does, but for a part of an
+  address. A Lua moved to another base has no changed function.
 - **A kext by itself has a lopsided call graph**, since its calls into
   the kernel go nowhere: diff databases made from kernelcaches.
-- **BinExport and BinDiff** must be built against IDA's SDK: the 2023
-  builds don't load in 9.4 or 9.5.
-- **Symbols pair what BinDiff leaves**: without the number a link gives
-  a local symbol's copy (`….4105`), two builds of the kext have 296 more
-  matches.
-- **A part of a kernelcache.** Two builds' databases (27,000 functions
-  each) take BinDiff 805 s. One kext of them, the other flow graphs cut
-  from the exports, takes 79 s, and is right more often: 243 of 244
-  pairs have the same name on both sides, where the whole run gives 213.
-  With the exports kept, the next kext takes 23 s.
 - **Two kernelcaches from the files** (`diff images`, macOS 27.2 and
   27.3): 355 images, 244,000 functions, 0.4 s.
   - 89 images differ and 266 have the same code; none of the 98 with the
     same UUID is listed.
   - 4,900 of the 10,124 functions that changed differ in numbers alone,
     a source line's (the Wi-Fi core's: 718 of 727).
-  - Against BinDiff on one kext: the same 86 functions gone, and 19 of
-    330 rows paired another way, among functions alike.
   - What each instruction writes, checked against Capstone on 14.1
     million: alike but for what Capstone lists as written by `CMP` and
     `TST`, and leaves out of atomics and `ADDS`.

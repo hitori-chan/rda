@@ -1013,12 +1013,9 @@ matches:
   symbol of its own, or the one yours replaced here.
 - A setting inside a function goes to the same offset, when the code is
   the same with addresses masked.
-- On arm64e a virtual method matched neither by name nor by its code
-  goes to the method of its class with its slot's discriminator.
 - Left out, and counted in the header and the note: settings in a
-  function that changed or matched by structure alone with confidence <
-  0.5, in data, patches, and functions made or removed. Types go as they
-  are.
+  function that changed or matched with confidence < 0.5, in data,
+  patches, and functions made or removed. Types go as they are.
 
 ## Tools
 
@@ -1027,7 +1024,7 @@ matches:
 | Command | Does |
 |---|---|
 | `diff images [IMAGE] --vs OTHER` | list the kexts another kernelcache changed, or the functions of one it did |
-| `diff prog --vs OTHER` | match every function with OTHER's (BinDiff) |
+| `diff prog --vs OTHER` | match every function with OTHER's |
 | `diff addr ADDR... --vs OTHER` | find where addresses here are in OTHER, another build |
 | `diff fn FUNC [FUNC_B] [--vs OTHER]` | show a unified diff of two functions' C |
 | `diff data ADDR LEN [--vs OTHER] [--vs-addr ADDR] [--as ptr]` | list the byte runs that differ between two ranges |
@@ -1065,18 +1062,27 @@ kernelcaches, then `diff fn F --vs OTHER`.
 
 #### diff prog
 
+Matches every function with OTHER's, by the symbols both have and by the
+code: its instructions with addresses masked, the functions and the data
+it refers to, who calls it, its slot in a vtable, its place among its
+neighbours.
+
 | Field | Meaning |
 |---|---|
 | `name`, `address`, `other`, `other_address` | the function here, and its match |
 | `changed`, `numbers`, `only` | as above |
-| `similarity`, `confidence`, `step` | BinDiff's (still 1 when only a constant changed), and how it matched; `symbol`: by the name both have |
+| `similarity` | the share of their instructions both have, addresses masked |
+| `confidence` | how sure the match is: under 0.5, check it |
+| `step` | what matched it most: `symbol`, `code`, `calls`, `slot`, `table`, `order` or `similar` |
 | `renamed` | both have a symbol, and not the same one: a rename, or a wrong match |
 | `import` | an import one side has alone |
 
 - Rows are sorted unmatched, then changed, least alike first.
 - Of two caches' databases, only the images they were opened for are
   matched. `-f 'image = X'` matches another, `-f "image ~ ''"` every one
-  (14 minutes for two of 27,000 functions; one kext takes 80 s).
+  (5 minutes for two of 35,000 functions; one kext takes 30 s).
+- What the code refers to isn't compared: a text or a floating-point
+  number that changed leaves its functions the same.
 - The matches are kept until either database changes, so the next `diff
   prog`, `diff addr` or `export --for` on the pair answers at once.
 
@@ -1091,14 +1097,14 @@ minutes.
 |---|---|
 | `address`, `loc`, `input` | the address here; what was asked, when it isn't the address |
 | `other_address`, `other` | where it is in OTHER, and what is there |
-| `how` | how it was found; none: it wasn't, or by structure alone with confidence < 0.5 |
+| `how` | how it was found; none: it wasn't, or with confidence < 0.5 |
 | `changed`, `numbers` | read the function again, unless in `numbers` alone |
 | `similarity`, `confidence`, `renamed` | the function's match, as `diff prog` has it |
 
 | `how` | The address is |
 |---|---|
 | `match` | a function: its match's entry |
-| `slot` | an arm64e virtual method: the one in its class with its slot's discriminator |
+| `slot` | a virtual method: the one in its slot of its class's vtable |
 | `insn` | an instruction, and the one there it matches |
 | `near` | one with no match: as far past the nearest one before it that has |
 | `name` | a global, a label or an import: the same symbol's |
@@ -1206,7 +1212,7 @@ rda batch [FILE | -] [--keep-going]
 
 Checks rda (its version, other copies on `PATH`), IDA, ida-nexus and its
 protocol, the IDA processes, rda's directories, the GUI plugin, and what
-some commands need (BinDiff, BinExport, llvm-mc). Rows are `check`, `ok`
+`patch asm` needs (`llvm-mc`). Rows are `check`, `ok`
 and `detail`, which says what to fix for a `FAIL`; `-` is something
 optional that is missing.
 

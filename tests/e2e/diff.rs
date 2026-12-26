@@ -144,13 +144,12 @@ fn diff_two_builds() {
         &["tip: in hello, the workspace default (-d picks another database)"],
     );
 
-    // every function, matched by BinDiff, the changed one first; main's
-    // constant changed, its similarity is 1
+    // every function matched, the changed ones first
     let all = e.rows("diff prog --vs hello2 --limit 0");
     assert_eq!(all[0]["name"], "compute", "{all:?}");
     assert_eq!(
         col(&e.rows("diff prog --vs hello2 -f 'similarity < 1'"), "name"),
-        ["compute"]
+        ["compute", "main"]
     );
     assert_eq!(
         col(&e.rows("diff prog --vs hello2 -f changed"), "name"),
@@ -164,7 +163,7 @@ fn diff_two_builds() {
         "{all:?}"
     );
     let main = all.iter().find(|r| r["name"] == "main").unwrap();
-    assert_eq!(pick(main, "other step"), "main name hash matching");
+    assert_eq!(pick(main, "other step"), "main symbol");
     let count = e.run("diff prog --vs hello2 --count");
     has(
         &count.err,
@@ -190,8 +189,8 @@ fn diff_two_builds() {
     e.ok("cfg unset limit");
 
     // where addresses are in the other build: a function's match, an
-    // instruction's (one BinDiff matched, or the nearest before one it
-    // didn't), a symbol, what matched code refers to; one row each, in order
+    // instruction's (its match, or the nearest before one that has
+    // none), a symbol, what matched code refers to; one row each, in order
     let o = e.input(
         "diff addr - --vs hello2",
         "0x4011A1\nmain+0x10\ncompute+0x2f\n__data_start\nno_such\n",
@@ -212,9 +211,6 @@ fn diff_two_builds() {
         "{o:?}"
     );
     has(&o.err, &["1 of 5 not found in hello2"]);
-    // the same pair again: read from what the last run found, no export
-    assert!(!o.err.contains("exporting"), "{o:?}");
-    assert!(!count.err.contains("exporting"), "{count:?}");
     assert_eq!(e.ok("cfg"), e.ok("cfg ls"));
 
     // the C, unified
@@ -359,8 +355,7 @@ fn diff_two_builds() {
 #[test]
 fn export_moves_virtual_methods() {
     // a stripped firmware's next build adds a method before submit and
-    // rewrites it: BinDiff matches submit to the new method, whose code
-    // changed; the slots' discriminators (the vtables' authenticated
+    // rewrites it; the slots' discriminators (the vtables' authenticated
     // pointers, as the files have them) match submit to submit
     let e = Env::new(&["ring", "ring2"]);
     e.obj("open ring");
@@ -376,7 +371,7 @@ fn export_moves_virtual_methods() {
     has(
         &f,
         &[
-            "(1 virtual method matched by class and discriminator)",
+            "(2 by the slot of a vtable)",
             "sym rename 0000000c Ring::submit\n",
             "sym rename 00000040 Ring::reset\n",
             "cmt set 0000000c 'queues one' --kind func\n",
@@ -385,75 +380,49 @@ fn export_moves_virtual_methods() {
     assert!(!f.contains("00000004"), "{f}");
 }
 
+/// The matches rda keeps of pairs of databases: each one's record, and the
+/// file it names, which each run that matches again writes anew.
+fn kept(e: &Env) -> Vec<String> {
+    let dir = e.dir.path().join("cache/rda/diff");
+    let mut out: Vec<String> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .map(|d| std::fs::read_to_string(d.unwrap().path().join("meta.json")).unwrap())
+        .collect();
+    out.sort();
+    out
+}
+
 #[test]
-fn diff_again_after_a_change_and_without_its_tools() {
+fn diff_again_after_a_change() {
     let e = Env::new(&["hello", "hello2"]);
     e.obj("open hello");
     e.obj("open hello2");
-    has(
-        &e.run("diff prog --vs hello2").err,
-        &[
-            "exporting hello (BinExport)",
-            "exporting hello2 (BinExport)",
-        ],
-    );
-    let o = e.run("diff prog --vs hello2");
-    assert!(o.code == 0 && !o.err.contains("exporting"), "{o:?}");
+    e.ok("diff prog --vs hello2");
+    let first = kept(&e);
+    assert_eq!(first.len(), 1, "{first:?}");
+    // the same pair again: what the last run found
+    e.ok("diff prog --vs hello2");
+    e.ok("diff addr main --vs hello2");
+    assert_eq!(kept(&e), first);
     // after a rename, found again
     e.ok("-d hello2 sym rename mul product");
     let o = e.run("diff prog --vs hello2 -f 'name = mul'");
-    has(&o.err, &["exporting hello2 (BinExport)"]);
     assert_eq!(
         col(&jsonl(&o.out), "name other renamed"),
         ["mul product true"]
     );
+    assert_ne!(kept(&e), first);
     e.ok("-d hello2 undo");
-    // one made while BinDiff ran (not as it is asked for its version): its
-    // result is not kept as after it
-    let tool = e.work().join("bindiff-slow");
-    let rda = env!("CARGO_BIN_EXE_rda");
-    std::fs::write(
-        &tool,
-        format!("#!/bin/sh\n[ $# -lt 3 ] || [ -e done ] || {{ : > done; {rda} -d hello2 sym rename mul product >&2 || exit 1; }}\nexec bindiff \"$@\"\n"),
-    )
-    .unwrap();
-    std::fs::set_permissions(&tool, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-    e.ok(&["cfg", "set", "diff.bindiff", tool.to_str().unwrap()]);
+    // one made while the code was read: its result is not kept as after it
+    let renames = "b = rda.builds\nwas = b._Reading.document\ndef once(self):\n    b._Reading.document = was\n    d = was(self)\n    ida_name.set_name(0x40114a, 'product')\n    return d\nb._Reading.document = once";
+    e.ok(&["-d", "hello2", "py", renames]);
+    let before = kept(&e);
     e.ok("diff prog --vs hello2");
+    assert_eq!(kept(&e), before);
     let o = e.run("diff prog --vs hello2 -f 'name = mul'");
-    has(&o.err, &["exporting hello2 (BinExport)"]);
     assert_eq!(col(&jsonl(&o.out), "name other"), ["mul product"]);
-    let o = e.run("diff prog --vs hello2");
-    assert!(o.code == 0 && !o.err.contains("exporting"), "{o:?}");
-    e.ok("cfg unset diff.bindiff");
-    e.ok("-d hello2 undo");
-    // BinDiff's two parts, both looked for before anything opens
-    e.ok("-d hello2 close");
-    e.ok("cfg set diff.binexport /nowhere/binexport12_ida.so");
-    e.ok("cfg set diff.bindiff no-such-bindiff");
-    e.fails(
-        "diff prog --vs hello2",
-        4,
-        &[
-            "BinExport: no IDA plugin at /nowhere/binexport12_ida.so (diff.binexport)",
-            "BinDiff: cannot run no-such-bindiff",
-            "(diff.bindiff)",
-        ],
-    );
-    assert!(
-        !col(&e.rows("status"), "database").contains(&"hello2".to_string()),
-        "nothing was opened"
-    );
-    let checks = e.rows("doctor -o jsonl");
-    let ok = |name: &str| pick(checks.iter().find(|r| r["check"] == name).unwrap(), "ok");
-    assert_eq!((ok("BinExport"), ok("BinDiff")), ("-".into(), "-".into()));
-    e.ok("cfg unset diff.binexport");
-    e.ok("cfg unset diff.bindiff");
-    let checks = e.rows("doctor -o jsonl");
-    for name in ["BinExport", "BinDiff", "llvm-mc"] {
-        let r = checks.iter().find(|r| r["check"] == name).unwrap();
-        assert_eq!(pick(r, "ok"), "ok", "{r}");
-    }
+    assert_ne!(kept(&e), before);
 }
 
 #[test]
@@ -489,9 +458,51 @@ fn a_change_in_numbers_alone() {
         ["004011a1 true true", "0040116a - -"]
     );
     // the number IDA adds to a name another function has is no symbol's
-    let names = e.ok("py 'ida_name.set_name(0x401136, \"mul_0\"); [n for _, n in rda.binexport.fn_symbols({})[\"data\"] if n.startswith(\"mul\")]'");
+    let names = e.ok("py 'ida_name.set_name(0x401136, \"mul_0\"); r = rda.builds._Reading([]); r.step(lambda: False); [n for f in r.out for n in f.get(\"symbols\", []) if n.startswith(\"mul\")]'");
     assert_eq!(names.matches("mul").count(), 2, "{names}");
     assert!(!names.contains("mul_0"), "{names}");
+}
+
+/// One instruction edited in each function, in a build where every address
+/// is another: its condition, its width, its index, a small constant (of a
+/// file at address 0, where each could be an address) or one from a pool
+/// beside the code. The functions left alone are the same.
+#[test]
+fn one_instruction_edited() {
+    let builds = |of: &str, end: &str| [format!("edits_{of}.{end}"), format!("edits_{of}_2.{end}")];
+    for (of, end) in [
+        ("x64", "so"),
+        ("aarch64", "o"),
+        ("thumb", "o"),
+        ("i386", "o"),
+    ] {
+        let [one, two] = builds(of, end);
+        let e = Env::new(&[&one, &two]);
+        e.obj(&format!("open {one}"));
+        e.obj(&format!("open {two}"));
+        let rows = e.rows(&format!("-d {one} diff prog --vs {two}"));
+        let named = |start: &str| -> Vec<&Json> {
+            let of = |r: &&Json| r["name"].as_str().is_some_and(|n| n.starts_with(start));
+            rows.iter().filter(of).collect()
+        };
+        let (same, edited) = (named("same_"), named("c_"));
+        assert_eq!((same.len(), edited.len()), (6, 15), "{of}: {rows:?}");
+        for r in same {
+            assert!(r.get("changed").is_none(), "{of}: {r}");
+        }
+        for r in edited {
+            let name = r["name"].as_str().unwrap();
+            assert_eq!(r["changed"], true, "{of}: {r}");
+            let moved = ["c_ret", "c_big", "c_store", "c_global"].contains(&name);
+            assert_eq!(r["numbers"] == true, moved, "{of}: {r}");
+        }
+        if of == "x64" {
+            // the same code, a jump in it longer there: what follows moved on
+            e.ok(&format!("-d {one} cmt set same_jump+0xc 'if not'"));
+            let out = e.ok(&format!("-d {one} export --for {two}"));
+            has(&out, &["cmt set 000010cf 'if not' --kind line"]);
+        }
+    }
 }
 
 #[test]
@@ -591,18 +602,13 @@ fn two_caches_matched_by_image() {
         v
     };
     assert!(of("com.x", &every).len() > 5 && of("com.y", &every).len() > 1);
-    // -f names one: BinDiff gets its functions alone, and pairs them as in
-    // the whole run
+    // -f names one: its functions alone are matched, as in the whole run
     let o = e.run("diff prog --vs hello2 -f 'image = com.x' --fields address,other_address,image");
-    has(
-        &o.err,
-        &["matched the functions of com.x alone", "exporting hello2"],
-    );
+    has(&o.err, &["matched the functions of com.x alone"]);
     assert_eq!(of("com.x", &jsonl(&o.out)), of("com.x", &every));
     assert!(of("com.y", &jsonl(&o.out)).is_empty());
     // an import both have is in both, matched or not
     let o = e.run("diff prog --vs hello2 -f 'image = com.y'");
-    assert!(!o.err.contains("exporting"), "kept: {o:?}"); // of the same two states
     let of_y = jsonl(&o.out);
     let side = |key: &str, only: &str| {
         let rows = of_y.iter().filter(|r| r["only"] == only);
@@ -617,13 +623,14 @@ fn two_caches_matched_by_image() {
     // unasked, of the images a database was opened for; each result kept
     let idb = e.obj("info")["database"].as_str().unwrap().to_string();
     std::fs::write(format!("{idb}.images"), "com.x\n").unwrap();
+    let before = kept(&e);
     let o = e.run("diff prog --vs hello2");
     has(&o.err, &["matched the functions of com.x alone"]);
-    assert!(!o.err.contains("exporting"), "{o:?}");
     assert!(jsonl(&o.out).iter().all(|r| r.get("image").is_none()));
     let o = e.run("diff prog --vs hello2 -f \"image ~ ''\"");
-    assert!(!o.err.contains("alone") && !o.err.contains("exporting"));
+    assert!(!o.err.contains("alone"), "{o:?}");
     assert_eq!(jsonl(&o.out).len(), every.len());
+    assert_eq!(kept(&e), before);
     // an address in the image is found by its run, another by the whole one
     assert_eq!(
         col(&e.rows("diff addr main --vs hello2"), "other_address"),

@@ -8,7 +8,6 @@ rda runs on Linux, with IDA Pro 9.5.
 - [Pre-built binary](#pre-built-binary)
 - [Check the setup](#check-the-setup)
 - [IDA's GUI](#idas-gui)
-- [BinDiff and llvm-mc](#bindiff-and-llvm-mc)
 - [Upgrade](#upgrade)
 - [Uninstall](#uninstall)
 
@@ -19,8 +18,7 @@ rda runs on Linux, with IDA Pro 9.5.
 | [IDA Pro](https://hex-rays.com/ida-pro) with Hex-Rays | 9.5 | everything; idalib runs the headless IDA processes |
 | [ida-nexus](https://github.com/HexRaysSA/ida-nexus) | 0.15.0 (protocol 11) | starting and finding the IDA processes; needs Python 3.11 or later |
 | [Rust](https://rustup.rs) | 1.101 or later | building rda |
-| [BinDiff](https://github.com/google/bindiff) and [BinExport](https://github.com/google/binexport) | built for IDA 9.5 | `diff prog`, `diff addr` and `export --for` only |
-| [LLVM](https://llvm.org)'s `llvm-mc` | 19 or later | `patch asm` only |
+| [LLVM](https://llvm.org)'s `llvm-mc` | 19 or later | `patch asm` only; on `PATH`, or where `rda cfg set patch.llvm_mc PATH` says |
 
 ## Set up idalib
 
@@ -75,8 +73,6 @@ database store  ok  /home/me/.local/share/rda/db
 package cache   ok  /home/me/.cache/rda
 package         ok  rda_307abaf1f980
 gui plugin      -   not installed: `rda gui install` shares the GUI's database with rda
-BinExport       ok  /opt/bindiff/plugins/idapro/binexport12_ida.so
-BinDiff         ok  BinDiff 8 (/usr/bin/bindiff)
 llvm-mc         ok  LLVM version 23.1.7 (llvm-mc)
 ```
 
@@ -99,19 +95,6 @@ python -m pip install --user ida-nexus==0.15.0
 
 pip asks for `--break-system-packages` where the distribution manages
 that Python. IDA's Output window says when ida-nexus is missing.
-
-## BinDiff and llvm-mc
-
-`diff prog`, `diff addr` and `export --for` run BinExport in each
-database's IDA process, then BinDiff on the two exports. Both must be
-built for IDA 9.5; Google's own releases are older (BinExport's last is
-of April 2024), so build them from source. `patch asm` runs LLVM's
-assembler.
-
-rda looks for `bindiff` and `llvm-mc` on `PATH`, and for BinExport in
-`/opt/bindiff`. `rda cfg set KEY PATH` names another place, KEY being
-`diff.bindiff`, `patch.llvm_mc` or `diff.binexport`
-([Settings](USAGE.md#settings)).
 
 ## Upgrade
 

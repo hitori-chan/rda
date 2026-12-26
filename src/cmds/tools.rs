@@ -457,13 +457,6 @@ pub fn doctor(app: &App) -> Result<String> {
         };
         rows.push(json!({"check": name, "ok": ok, "detail": detail}));
     };
-    for (what, key, found) in super::matches::tools(app) {
-        optional(
-            what,
-            found,
-            &format!("`rda diff prog`, `diff addr` and `export --for` need it (`{key}`)"),
-        );
-    }
     let mc = app.config.text("patch.llvm_mc");
     optional(
         "llvm-mc",

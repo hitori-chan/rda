@@ -36,7 +36,7 @@ def fn_row(f: int, full: bool = False) -> dict:
     raw = names.raw(f)
     cs = ida.chunks(f)
     r = {
-        "name": _name(f),
+        "name": name(f),
         "address": fmt.addr(f),
         "image": ida.image(f),
         "size": sum(e - s for s, e in cs),
@@ -304,10 +304,10 @@ def _gap(run: list[int], end: int) -> dict:
 def fn_ls(args: dict) -> dict:
     start = target.resolve(args["start"]) if args.get("start") else None
     end = target.resolve(args["end"]) + 1 if args.get("end") else None
-    return fmt.rows(ida.functions(start, end, args.get("image")), args, key=_name, make=fn_row)
+    return fmt.rows(ida.functions(start, end, args.get("image")), args, key=name, make=fn_row)
 
 
-def _name(f: int) -> str:
+def name(f: int) -> str:
     """A function's name as fn_row prints it."""
     raw = names.raw(f)
     return names.display(raw) if raw else fmt.addr(f)

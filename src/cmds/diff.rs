@@ -1,14 +1,14 @@
 //! Comparisons: `diff fn` (decompiled C, unified), `diff data` (bytes),
-//! `diff prog` (every function, by BinDiff). OTHER is another database:
+//! `diff prog` (every function). OTHER is another database:
 //! an alias or a path, as `-d` takes.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value as Json, json};
 
-use super::matches::{self, Items};
+use super::matches::{self, round};
 use super::{Sessions, list_local, usage};
 use crate::app::App;
 use crate::cli::{DiffCmd, QueryOpts};
@@ -138,11 +138,11 @@ fn alike(a: &str, b: &str) -> Alike {
     let same = count(|o| matches!(o, textdiff::Op::Same(..)));
     let total = a.len() + b.len();
     Alike {
-        similarity: round(if total == 0 {
+        similarity: json!(round(if total == 0 {
             1.0
         } else {
             2.0 * same as f64 / total as f64
-        }),
+        })),
         added: count(|o| matches!(o, textdiff::Op::Add(_))),
         removed: count(|o| matches!(o, textdiff::Op::Del(_))),
     }
@@ -516,7 +516,7 @@ fn diff_ptrs(
 /// Where addresses here are in OTHER, another build of the binary: one
 /// row each, in the order asked. A function is at its match (`how`:
 /// `match`, or `slot`, a virtual method by its slot's discriminator); an
-/// instruction at the one BinDiff matched (`insn`), or where the nearest
+/// instruction at the one matched with it (`insn`), or where the nearest
 /// before it went (`near`); anything else by its symbol (`name`) or by
 /// what the matched code refers to (`refs`).
 fn diff_addr(
@@ -549,24 +549,7 @@ fn diff_addr(
         images.clear();
     }
     let p = matches::pair(app, sessions, &here, &there, &images)?;
-    let ka = matches::vtable_keys(sessions.get_db(app, &here)?)?;
-    let kb = matches::vtable_keys(sessions.get_db(app, &there)?)?;
-    let (moved, _) = matches::moves(&p.matches, &ka, &kb);
-    let moved: HashMap<u64, u64> = moved.into_iter().map(|(a, b, _)| (a, b)).collect();
-    // one by structure alone, and not sure of it, would be a wrong address
-    let by_a: HashMap<u64, &matches::Match> = p
-        .matches
-        .iter()
-        .filter(|m| !m.weak())
-        .map(|m| (m.a, m))
-        .collect();
     let code = matches::Code::new(&p.matches);
-    // a function's match: BinDiff's, unless its slot says another method
-    let of = |f: u64| match (by_a.get(&f), moved.get(&f)) {
-        (Some(m), Some(b)) if *b == m.b => (Some(*m), None),
-        (_, Some(b)) => (None, Some(*b)),
-        (m, None) => (m.copied(), None),
-    };
     let hex = |v: &Json| u64::from_str_radix(v.as_str()?, 16).ok();
     let mut asks = Vec::new();
     for r in &mut rows {
@@ -574,33 +557,29 @@ fn diff_addr(
             asks.push(json!({}));
             continue;
         };
-        let (m, slot) = func.map_or((None, None), of);
-        let inside = func.is_some_and(|f| f != ea);
-        let (at, how) = match (m, slot, inside) {
-            (Some(m), _, false) => (Some(m.b), "match"),
-            (Some(m), _, true) => m
-                .instruction(ea)
-                .map_or((Some(m.near(ea)), "near"), |b| (Some(b), "insn")),
-            (None, Some(b), false) => (Some(b), "slot"),
-            (None, Some(b), true) => (Some(b), "near"),
-            (None, None, _) => (None, ""),
-        };
-        if let Some(m) = m {
-            r["similarity"] = round(m.similarity);
-            r["confidence"] = round(m.confidence);
-        }
-        if at.is_some() {
+        // one not sure of its match would be a wrong address
+        let m = func.and_then(|f| p.of(f)).filter(|m| !m.weak());
+        let at = m.map(|m| {
+            let (at, how) = if func == Some(ea) {
+                (m.b, matches::how(m))
+            } else {
+                m.instruction(ea)
+                    .map_or_else(|| (m.near(ea), "near"), |b| (b, "insn"))
+            };
             r["how"] = json!(how);
-            if m.is_none_or(|m| m.changed) {
-                r["changed"] = json!(true);
+            r["similarity"] = json!(round(m.similarity));
+            r["confidence"] = json!(round(m.confidence));
+            for (k, yes) in [
+                ("changed", m.changed),
+                ("numbers", m.numbers),
+                ("renamed", m.renamed),
+            ] {
+                if yes {
+                    r[k] = json!(true);
+                }
             }
-            if m.is_some_and(|m| m.numbers) {
-                r["numbers"] = json!(true);
-            }
-            if m.is_some_and(|m| m.renamed) {
-                r["renamed"] = json!(true);
-            }
-        }
+            at
+        });
         // the references, as the instructions they are there
         let refs: Vec<Json> = r["refs"]
             .as_array()
@@ -678,11 +657,6 @@ fn input(r: &Json) -> Json {
     }
 }
 
-/// A similarity or a confidence, to three places.
-fn round(v: f64) -> Json {
-    json!((v * 1000.0).round() / 1000.0)
-}
-
 /// Every function of both databases: matched (`other`, `similarity`,
 /// `confidence`, `step`), or in one only (`only`).
 fn diff_prog(app: &App, sessions: &mut Sessions, other: &str, q: &QueryOpts) -> Result<String> {
@@ -704,102 +678,33 @@ fn diff_prog(app: &App, sessions: &mut Sessions, other: &str, q: &QueryOpts) -> 
             ),
         );
     }
-    let name = |m: &Items, a: u64| {
-        m.get(&a)
-            .map_or_else(|| format!("{a:08x}"), |i| i.name.clone())
+    let mut rows = p.rows();
+    let n = p.counts();
+    let only = |side: &str| rows.iter().filter(|r| r["only"] == side).count();
+    let numbers = if n.numbers > 0 {
+        format!(
+            ", {} of them in numbers alone: -f 'changed AND NOT numbers'",
+            n.numbers
+        )
+    } else {
+        String::new()
     };
-    let import = |m: &Items, a: u64| m.get(&a).is_some_and(|i| i.import);
-    let image = |m: &Items, a: u64| m.get(&a).and_then(|i| i.image.clone());
-    let mut rows = Vec::new();
-    let (mut seen_a, mut seen_b) = (HashSet::new(), HashSet::new());
-    let (mut weak, mut matched, mut changed, mut numbers) = (0, 0, 0, 0);
-    for m in &p.matches {
-        seen_a.insert(m.a);
-        seen_b.insert(m.b);
-        if import(&p.here, m.a) && import(&p.there, m.b) {
-            continue; // an import on both sides: no code to compare
-        }
-        matched += 1;
-        if m.changed {
-            changed += 1;
-        }
-        if m.numbers {
-            numbers += 1;
-        }
-        if m.weak() {
-            weak += 1;
-        }
-        rows.push(json!({
-            "name": name(&p.here, m.a),
-            "address": format!("{:08x}", m.a),
-            "image": image(&p.here, m.a).or_else(|| image(&p.there, m.b)),
-            "other": name(&p.there, m.b),
-            "other_address": format!("{:08x}", m.b),
-            "similarity": round(m.similarity),
-            "confidence": round(m.confidence),
-            "changed": m.changed.then_some(true),
-            "numbers": m.numbers.then_some(true),
-            "renamed": m.renamed.then_some(true),
-            "step": m.step,
-        }));
-    }
-    let (mut only_a, mut only_b) = (0, 0);
-    // an import is its name: one BinDiff left unmatched may be there too
-    let imports = |m: &Items| -> HashSet<String> {
-        m.values()
-            .filter_map(|i| i.imported().map(str::to_string))
-            .collect()
+    let weak = if n.weak > 0 {
+        format!(
+            "; {} matched with confidence < 0.5: check them (-f 'confidence < 0.5')",
+            n.weak
+        )
+    } else {
+        String::new()
     };
-    let (imports_a, imports_b) = (imports(&p.here), imports(&p.there));
-    let shared = |i: &matches::Item, theirs: &HashSet<String>| {
-        i.outside(&images) || i.imported().is_some_and(|n| theirs.contains(n))
-    };
-    for (a, i) in &p.here {
-        if !(seen_a.contains(a) || shared(i, &imports_b)) {
-            only_a += 1;
-            rows.push(json!({"name": i.name, "address": format!("{a:08x}"), "image": i.image, "only": "this", "import": i.import.then_some(true)}));
-        }
-    }
-    for (b, i) in &p.there {
-        if !(seen_b.contains(b) || shared(i, &imports_a)) {
-            only_b += 1;
-            rows.push(json!({"other": i.name, "other_address": format!("{b:08x}"), "image": i.image, "only": "other", "import": i.import.then_some(true)}));
-        }
-    }
-    // the interesting first: one side only, then the changed, least alike first
-    // (then by address: a page's rows are the same in the next run)
-    rows.sort_by(|x, y| {
-        let k = |r: &Json| {
-            (
-                r.get("only").is_none(),
-                r["changed"] != true,
-                r["numbers"] == true,
-                r["similarity"].as_f64().unwrap_or(0.0),
-            )
-        };
-        let at = |r: &Json| {
-            ["address", "other_address"].map(|k| r[k].as_str().unwrap_or("~").to_string())
-        };
-        k(x).partial_cmp(&k(y))
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| at(x).cmp(&at(y)))
-    });
     session::note(
         quiet,
         &format!(
-            "{matched} matched ({changed} changed{}), {only_a} only here, {only_b} only in {other}{}",
-            if numbers > 0 {
-                format!(", {numbers} of them in numbers alone: -f 'changed AND NOT numbers'")
-            } else {
-                String::new()
-            },
-            if weak > 0 {
-                format!(
-                    "; {weak} matched by structure alone with confidence < 0.5: check them (-f 'confidence < 0.5')"
-                )
-            } else {
-                String::new()
-            }
+            "{} matched ({} changed{numbers}), {} only here, {} only in {other}{weak}",
+            n.matched,
+            n.changed,
+            only("this"),
+            only("other"),
         ),
     );
     let mut q = q.clone();
@@ -998,7 +903,7 @@ fn one_image(app: &App, name: &str, c: Compared, other: &str, q: &QueryOpts) -> 
             "address": at(&f),
             "other": Some(label(&g)).filter(|g| f.name.is_none() || *g != label(&f)),
             "other_address": at(&g),
-            "similarity": round(similarity),
+            "similarity": json!(round(similarity)),
             "changed": match how { Change::Code => "code", Change::Calls => "calls", Change::Numbers(_) => "numbers" },
             "numbers": numbers,
             "size": f.size(),
@@ -1043,8 +948,9 @@ fn one_sided(
     rows: &mut Vec<Json>,
     q: &mut QueryOpts,
 ) -> Result<()> {
-    let of =
-        |m: &Items| -> BTreeSet<String> { m.values().filter_map(|i| i.image.clone()).collect() };
+    let of = |s: &matches::Side| -> BTreeSet<String> {
+        s.functions.iter().filter_map(|f| f.image.clone()).collect()
+    };
     let (a, b) = (of(&p.here), of(&p.there));
     let Some(f) = q.filter().filter(|_| a.is_empty() != b.is_empty()) else {
         return Ok(());

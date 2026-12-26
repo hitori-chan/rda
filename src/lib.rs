@@ -11,7 +11,6 @@ compile_error!("rda supports Linux only");
 
 pub mod app;
 pub mod background;
-pub mod binexport;
 pub mod cli;
 pub mod cmds;
 pub mod config;

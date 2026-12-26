@@ -610,28 +610,41 @@ flowchart LR
 
 ## Diff
 
-BinDiff matches the functions of two databases; what changed in them,
-and what two kernelcache files differ in, rda works out itself.
+The functions of two databases are matched by what rda reads of each, in
+Rust that [gd](../README.md#also-try) shares (`crates/common`); what two
+kernelcaches differ in is read from their files.
 
 | Command | How |
 |---|---|
-| `diff prog` | each side's IDA loads BinExport's plugin and exports its database; the BinDiff CLI matches them |
-| `diff addr` | the function's match; BinDiff's instruction pairs inside it, or the nearest before; else the symbol, or what matched code refers to |
+| `diff prog` | each side's IDA writes its fingerprint (`builds.py`), and `rda_common::matching` matches them |
+| `diff addr` | the function's match; the instructions paired inside it, or the nearest before; else the symbol, or what matched code refers to |
 | `diff fn` | the decompiled C of both sides, through rda's Myers diff (`textdiff.rs`) |
 | `diff data` | bytes compared in Rust |
 | `diff images` | the two kernelcache files, read in Rust (`kcdiff.rs`): no IDA |
 
-**`diff prog`.** `changed` comes from per-function hashes of the
-instructions with address operands masked (`binexport.py`); a second
-hash, with the numbers moved into registers masked too, gives `numbers`.
-A number is an address when it, or what it refers to, is mapped: IDA
-shows some plain numbers as offsets in one build and not the other. A
-symbol both have is the same function, whatever BinDiff made of it.
+**`diff prog`.** A fingerprint has each function's symbols, each of its
+instructions as a hash with addresses masked, what they refer to, the
+function pointers the data holds, and the vtables' slots with their
+discriminators (`fingerprint.rs` has the format). `changed` is that hash
+of the whole function; a second one, with the numbers moved into
+registers masked too, gives `numbers`. Most instructions are hashed by
+their bytes; one with an address in it, and x86's, whose encoding depends
+on how far a jump goes, by all that IDA decodes but the address. A number
+is an address when the instruction refers to it, or completes what it
+refers to, or, in a program linked at high addresses, when it is mapped:
+in a file at address 0 any small number is.
 
-BinExport takes no part of a database, so for some images' functions rda
-cuts what it wrote (`src/binexport.rs`): the others' flow graphs go, and
-they stay nodes of the call graph. A pair's matches (`matches.rs`) and a
-cache's BinExport file are kept for the save they are of.
+Symbols pair functions first, then a slot signed with the same
+discriminator in both vtables of a class. From there evidence is summed
+for each pair still open, as log odds: the same code, matched callers
+that call both at the same instruction, a table or a vtable that holds
+both at one place, their neighbours, what both refer to. The surest pair
+is taken first, and only when no other is nearly as good.
+
+The fingerprint is read in slices and stays in the IDA process, so a
+command stopped halfway goes on from there. Of a cache's database it is
+of some images' functions alone; the others are what their code refers
+to. A pair's matches (`matches.rs`) are kept for the saves they are of.
 
 **`diff images`** takes a function to be its AArch64 instructions, from
 `LC_FUNCTION_STARTS`, with what a link places masked:
@@ -820,12 +833,12 @@ src/filter.rs      the filter language: rows tested, what IDA can apply of it; i
 src/render.rs      output formats, key-value view, hexdump, addr view, tree
 src/textdiff.rs    Myers diff (linear space), unified text
 src/hex.rs         bytes as hex text, and back
-src/binexport.rs   a BinExport file cut to some functions
 src/background.rs  builds that go on after their command: jobs, status, stop
 src/worker.rs      what an IDA process runs, from its record and /proc; busy or stuck; pidfd signals
 src/room.rs        idle IDA processes closed early for one more, when memory is short
 src/cmds/          handlers: open, read, write, exported (export's guard), images (whose an import's name is), diff, matches (two builds' functions paired, and kept), tools, gui, help, prune
 build.rs           embeds python/rda and hashes it
+crates/common/     what rda and gd share: matching, two builds' functions matched
 
 python/rda/        the package in IDA
   __init__         call(): dispatch, notes, pending passes
@@ -852,7 +865,8 @@ python/rda/        the package in IDA
   linux            the Linux kernel: static keys, warnings, traced functions, in the code and the C
   linuxtypes btftypes   its own types (BTF): the btf pass, and the types made in IDA
   variadic variadic_arm64   its functions with a variable number of arguments
-  kc dsc binexport pyexec   kernelcaches, dyld shared caches, BinExport, rda py
+  kc dsc pyexec    kernelcaches, dyld shared caches, rda py
+  builds           what diff prog, diff addr and export --for read of a database: its fingerprint, where an address went
   dispatch systables   the dispatch pass: IOKit's external methods; a kernel's system calls, traps, MIG routines
   affine regflow demangled ehframe pdata elf btf fold cnames   no IDA imports (tests/py): computed addresses, the pass over a function's blocks that follows them, names, unwind tables (ELF, Windows), object files, BTF, fold rules, names in C text
 plugin/rda_plugin.py   the GUI plugin

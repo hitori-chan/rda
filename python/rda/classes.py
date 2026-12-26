@@ -257,27 +257,6 @@ def _member_at(name: str, off: int) -> str | None:
     return f"{owner or name}.{member}"
 
 
-@command("vtable_keys")
-def vtable_keys(args: dict) -> dict:
-    """Each function a vtable here holds, with its class and its slot's
-    discriminator: [[function, class, discriminator], …]. The
-    discriminator is the authenticated pointer's diversity as linked
-    (vtables.discriminators), the hash of the method's mangled name as
-    first declared, which stays when the slot moves: `export --for`
-    matches a virtual method by them."""
-    m = current()
-    discs = m.discriminators
-    out = []
-    for vt in m.vtables:
-        for e in vt.entries:
-            t = e.target
-            if t is None or vtables.pure(e) or ida.foreign(t) or ida.func_start(t) != t:
-                continue
-            if (k := discs.get(e.cell)) is not None:
-                out.append([t, vt.cls, k])
-    return {"data": out}
-
-
 @command("class_fields")
 def class_fields(args: dict) -> dict:
     """The members a class's methods read and write, as `this + offset`

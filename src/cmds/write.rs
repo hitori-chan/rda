@@ -570,7 +570,7 @@ fn elf_code(obj: &[u8]) -> Option<std::result::Result<Vec<u8>, String>> {
 /// database lacks (a database built again, not replayed), another
 /// binary's export or no export at all, only with `force`. `--for OTHER`:
 /// the commands for another build's database, each address moved through
-/// BinDiff's matches.
+/// the functions matched.
 pub fn export(
     app: &App,
     sessions: &mut super::Sessions,
@@ -588,18 +588,21 @@ pub fn export(
                 "export --for {other}: OTHER is this database"
             )));
         }
-        let matches = super::matches::pair(app, sessions, &here, &there, &[])?.matches;
-        let weak = matches.iter().filter(|m| m.weak()).count();
-        let ka = super::matches::vtable_keys(sessions.get_db(app, &here)?)?;
-        let kb = super::matches::vtable_keys(sessions.get_db(app, &there)?)?;
-        let (map, by_slot) = super::matches::moves(&matches, &ka, &kb);
-        args["map"] = map.iter().map(|(a, b, same)| json!([a, b, same])).collect();
-        args["weak"] = json!(weak);
-        args["named"] = matches
-            .iter()
-            .filter_map(|m| Some(json!([m.b, m.symbol.as_ref()?])))
+        let p = super::matches::pair(app, sessions, &here, &there, &[])?;
+        let (sure, weak): (Vec<_>, Vec<_>) = p.matches.iter().partition(|m| !m.weak());
+        // where each instruction went, of a function whose code is the same
+        let runs = |m: &super::matches::Match| (!m.changed).then(|| json!(m.runs));
+        args["map"] = sure.iter().map(|m| json!([m.a, m.b, runs(m)])).collect();
+        args["weak"] = json!(weak.len());
+        // a function there with a symbol of its own needs no name
+        args["named"] = (p.there.functions.iter())
+            .filter_map(|f| Some(json!([f.at, f.symbols.first()?])))
             .collect();
-        args["by_slot"] = json!(by_slot);
+        args["by_slot"] = json!(
+            sure.iter()
+                .filter(|m| super::matches::how(m) == "slot")
+                .count()
+        );
         let info = sessions
             .get_db(app, &there)?
             .call("info", json!({}), None)?;

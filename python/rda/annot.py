@@ -10,6 +10,7 @@ newer rda runs move the baseline with them: what they change is not the
 user's.
 """
 
+import bisect
 import json
 import os
 import re
@@ -691,14 +692,15 @@ def _renames(base: dict, new: dict[int, str]) -> list[tuple[int, str]]:
 
 
 class _Moved:
-    """Addresses here as another build's, through BinDiff's matches
-    (`pairs`: this function's entry, its match's, whether its code is the
-    same): a function's entry as its match's, an address in its first
-    chunk at the same offset when its code is the same; None otherwise.
-    `named`: the symbols of the functions there that have one."""
+    """Addresses here as another build's, through the functions matched
+    (`pairs`: this function's entry, its match's, and when its code is the
+    same its instructions as runs: the first and the last here, the first
+    there): a function's entry as its match's, an instruction or what lies
+    between two as those have it (a jump may be longer there); None
+    otherwise. `named`: the symbols of the functions there that have one."""
 
     def __init__(self, pairs: list, named: list = ()):
-        self.to = {a: (b, same) for a, b, same in pairs}
+        self.to = {a: (b, runs) for a, b, runs in pairs}
         self.named = {b: crc(raw) for b, raw in named}
         self.had = 0  # names left out, as the function there has its own
 
@@ -711,10 +713,19 @@ class _Moved:
         f = ida.func_start(ea)
         if f is None or f not in self.to:
             return None
-        b, same = self.to[f]
+        b, runs = self.to[f]
         if ea == f:
             return b
-        return b + ea - f if same and f <= ea < (ida.func_end(f) or 0) else None
+        i = bisect.bisect_right(runs or (), ea, key=lambda r: r[0])
+        if not i:
+            return None
+        first, last, there = runs[i - 1]
+        after = runs[i] if i < len(runs) else None
+        if ea >= ida_bytes.get_item_end(last) and (
+            after[2] - after[0] != there - first if after else not f <= ea < (ida.func_end(f) or 0)
+        ):
+            return None
+        return there + ea - first
 
 
 def lines(
@@ -975,17 +986,8 @@ def export(args: dict) -> dict:
     if other:
         head.append(
             f"# from {_of(path.rsplit('/', 1)[-1])}, moved through diff prog's {len(args['map'])} matches"
-            + (
-                f" ({args['weak']} matched by structure alone with confidence < 0.5 left out)"
-                if args.get("weak")
-                else ""
-            )
-            + (
-                f" ({args['by_slot']} virtual method{'s' if args['by_slot'] != 1 else ''} matched by class "
-                "and discriminator)"
-                if args.get("by_slot")
-                else ""
-            )
+            + (f" ({args['weak']} matched with confidence < 0.5 left out)" if args.get("weak") else "")
+            + (f" ({args['by_slot']} by the slot of a vtable)" if args.get("by_slot") else "")
             + (f"; left out: {each(left)} (not in a function matched, or in one whose code changed)" if left else "")
             + (
                 f"; {moved.had} name{'s' if moved.had != 1 else ''} not needed: the function has a symbol there"
