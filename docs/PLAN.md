@@ -16,16 +16,11 @@ no other decompiler:
 
 In this order:
 
-1. **Parameters nobody gave.** Of a Linux kernel without its types, 84 of
-   1,186 functions have more in the C than they take
-   ([measured](RESEARCH.md#the-linux-kernel)), some handed on from a guess
-   of what they call, and a caller may have no C for it. Whether other
-   programs have as many is to be measured.
-2. **Functions nothing refers to where no prologue tells one** (MIPS,
+1. **Functions nothing refers to where no prologue tells one** (MIPS,
    PowerPC, RISC-V, Thumb), which IDA leaves out: found by where they lie,
    reading whole from the end of one function to the next, as
    [gd](../README.md#also-try) does.
-3. **`xref to` data from the part GCC splits off a function**
+2. **`xref to` data from the part GCC splits off a function**
    (`f.cold`), through a register the rest set: read with what the
    registers hold at the jump there. Now the access is only under
    `*($p + N)`, its base "on entry".
@@ -38,6 +33,14 @@ rda's calls alone, and goes once a release has the fix.
 
 ## When someone needs it
 
+- **Parameters left over at a call through a pointer.** Without a
+  prototype such a call takes whatever the argument registers hold, and
+  what the function didn't set itself seems a parameter: up to 4 of 100
+  functions ([measured](RESEARCH.md#parameters-nobody-gave)). A direct
+  caller that doesn't set the register either would tell.
+- **A call through a pointer whose first value is a stub** that ignores
+  its arguments (a library's allocator before it is set) has none in the
+  C: Hex-Rays gives the pointer the stub's type.
 - **`find const` for a value RISC-V or PowerPC makes in two
   instructions** (`lui`, then `addi` or a load): it finds neither the
   value nor a note of it.

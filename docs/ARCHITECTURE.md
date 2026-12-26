@@ -866,7 +866,7 @@ python/rda/        the package in IDA
   relocs           an object file's relocations and functions
   linux            the Linux kernel: static keys, warnings, traced functions, in the code and the C
   linuxtypes btftypes   its own types (BTF): the btf pass, and the types made in IDA
-  variadic variadic_arm64   its functions with a variable number of arguments
+  variadic variadic_arm64   functions with a variable number of arguments: the variadic pass, and what keeps its prototypes
   kc dsc pyexec    kernelcaches, dyld shared caches, rda py
   builds           what diff prog, diff addr and export --for read of a database: its fingerprint, where an address went
   dispatch systables   the dispatch pass: IOKit's external methods; a kernel's system calls, traps, MIG routines

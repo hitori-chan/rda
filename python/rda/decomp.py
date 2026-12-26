@@ -19,7 +19,7 @@ import ida_segment
 import ida_ua
 import ida_xref
 
-from . import ctx, err, fmt, fold, hooks, ida, imports, lang, linux, names, recover, target, worker
+from . import ctx, err, fmt, fold, hooks, ida, imports, lang, linux, names, recover, target, variadic, worker
 from .registry import command
 
 _ready = []
@@ -1018,7 +1018,7 @@ def dec(args: dict) -> dict:
             continue
         if note := left_out(cf):
             ctx.note(note)
-        if note := linux.note(f):
+        if note := linux.note(f) or variadic.note(f):
             ctx.note(note)
         if note := inside_note(f):
             ctx.note(note)

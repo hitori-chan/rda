@@ -1330,9 +1330,17 @@ fn linuxs_variadic_functions() {
                 &["log_3(__int64 a1, __int64 a2, const char *a3, ...)"],
             );
             has(&c("log_8"), &["__int64 a8, ...)"]);
-            has(&c("log_rarely"), &["(__int64 a1, const char *a2, ...)"]);
+            let own = e.run(&format!("-d {by} dec log_rarely"));
+            if by == "gcc" {
+                has(&own.out, &["(__int64 a1, const char *a2, ...)"]);
+            } else {
+                // its own C has the registers it keeps as parameters
+                has(&own.out, &[" a1, __int64 a2, __int64 a3, "]);
+                has(&own.err, &["after the first 2, and its callers' C"]);
+            }
             lacks(&c("keeps"), &["..."]);
         }
+        has(&c("calls"), &["log_rarely(", r#", "%d\n", "#]);
         // a script's decompile leaves it too, and it is no work of a person's
         let script =
             "import ida_hexrays as h, ida_name as n\nh.decompile(n.get_name_ea(-1, 'log_1'))";
@@ -1837,6 +1845,52 @@ fn variadic_functions_without_simd() {
             &["(__int64 a1, __int64 a2, const char *a3, ...)"],
         );
         lacks(&c("keeps"), &["..."]);
+    }
+}
+
+/// logs.c by GCC and clang: a caller's C has its own parameters alone before
+/// the function with a variable number of arguments it calls was decompiled,
+/// and so has its caller's; also where Hex-Rays saved others before.
+#[test]
+fn a_programs_variadic_functions() {
+    let e = Env::new(&["logs_gcc.so", "logs_clang.so"]);
+    for (by, enter) in [("gcc", "sub_1250"), ("clang", "sub_1290")] {
+        let c = |db: &str, f: &str| e.ok(&format!("-d {db} dec {f}"));
+        let right = |db: &str| {
+            has(
+                &c(db, "copies"),
+                &[" a1, ", " a2)\n{", "reads(a1, 1", "a2, 2)"],
+            );
+            has(
+                &c(db, "reads"),
+                &[" a1, ", " a2)\n{", r#"("%s: at %d\n", a1, a2)"#],
+            );
+            has(&c(db, "opens"), &[" *a1)\n{", r#""%s: not there\n", a1)"#]);
+            has(&c(db, "says"), &[" *a1)\n{", r#""%s\n", a1)"#]);
+            has(&c(db, "log_to"), &[" a1, const char *a2, ...)"]);
+            let own = e.run(&format!("-d {db} dec {enter}"));
+            if by == "gcc" {
+                has(&own.out, &[" a3)\n{", "0x80000u, a3)"]);
+                has(&own.err, &["after the first 2, and its callers' C"]);
+            } else {
+                has(&own.out, &["(__int64 a1, __int64 a2, ...)", "va_arg("]);
+            }
+            has(&c(db, "copies"), &[&format!("{enter}((__int64)a2, 2)")]);
+            lacks(&e.ok(&format!("-d {db} export")), &["log_to", enter]);
+        };
+        let file = format!("logs_{by}.so");
+        let found = e.obj(&format!("open {file} --name {by}"));
+        assert_eq!(found["variadic"], 3, "{found}");
+        right(by);
+        e.ok(&format!("-d {by} close"));
+        let old = format!("{by}-old");
+        e.ok(&format!("open {file} --name {old} --fresh --no-recover"));
+        for f in ["opens", "says", "reads", "copies", "log_to"] {
+            c(&old, f);
+        }
+        let found = e.obj(&format!("-d {old} open {file} --recover"));
+        assert_eq!(found["variadic"], 3, "{found}");
+        right(&old);
     }
 }
 

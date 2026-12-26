@@ -91,7 +91,7 @@ import ida_typeinf
 import ida_ua
 import ida_xref
 
-from . import ctx, hooks, ida, keeper, lang, linux, linuxtypes, origin, worker
+from . import ctx, hooks, ida, keeper, lang, linux, linuxtypes, origin, variadic, worker
 from .registry import command
 
 NODE = "$ rda"
@@ -1746,8 +1746,9 @@ def pass_comments() -> dict:
 
 PASSES = [  # rda's own: name, version, what it does (progress), the pass; the languages' come before dispatch
     ("relocs", 2, "an object file's relocations", pass_relocs),  # 2: no patch written over
-    # linux 3: the name `split` took from the return thunk; 4: what a warning's message asks for
-    ("linux", 4, "Linux's static keys and warnings", linux.run),
+    # linux 3: the name `split` took from the return thunk; 4: what a warning's message asks for;
+    # 5: functions with a variable number of arguments have a pass of their own
+    ("linux", 5, "Linux's static keys and warnings", linux.run),
     ("fixups", 1, "chained fixups", pass_fixups),
     ("bss", 1, "memory past the image", pass_bss),
     ("execs", 1, "code in segments classed as data", pass_execs),
@@ -1769,6 +1770,7 @@ PASSES = [  # rda's own: name, version, what it does (progress), the pass; the l
     ),  # 2: calls that end one; tails; no moved parts; 3: Windows'; 4: an object file's symbols
     # split 2: a thunk with `endbr64` made whole; 3: not where IDA guesses that a call goes
     ("split", 3, "functions IDA ran together", pass_split),
+    ("variadic", 1, "functions with a variable number of arguments", variadic.run),
     ("btf", 1, "a Linux kernel's types", linuxtypes.run),
     # pointers 2: not in a kernelcache's headers and strings; 3: a dyld cache's; 4: read in bulk (the same)
     ("pointers", 4, "pointers", pass_pointers),
@@ -1794,6 +1796,7 @@ CHANGES = {  # what each of rda's own passes changes of what commands answer (rd
     "prologues": {"functions", "code", "refs", "c"},
     "unwind": {"functions", "code", "refs", "c"},
     "split": {"functions", "code", "refs", "c"},
+    "variadic": {"functions", "c"},
     "btf": {"functions", "types", "refs", "c"},
     "pointers": {"refs", "c"},
     "uncalled": {"functions", "code", "refs", "c"},
@@ -1920,7 +1923,8 @@ def _failed(name: str, title: str, e: Exception) -> dict:
 _AFTER_FIXUPS = ("pointers", "virtual", "types", "calls")
 """The passes that ran on a database's encoded pointers, before `fixups`."""
 
-_AFTER_SPLIT = ("slots", "virtual", "types", "calls")
+_AFTER_UNCALLED = ("slots", "virtual", "types", "calls")
+_AFTER_SPLIT = ("variadic", *_AFTER_UNCALLED)
 """The passes that read the functions a `split` made again: a method in
 one IDA ran into another had no function, no prototype, no `this`."""
 
@@ -1932,7 +1936,7 @@ _AGAIN = {
     "prologues": ("functions_at_prologues", _AFTER_SPLIT),
     "unwind": ("functions_unwound", _AFTER_SPLIT),
     "split": ("functions_split", _AFTER_SPLIT),
-    "uncalled": ("functions_uncalled", _AFTER_SPLIT),
+    "uncalled": ("functions_uncalled", _AFTER_UNCALLED),
 }
 """What a pass that found something (its stat) makes run again on a database
 that ran the others before: `bss` maps memory words in data may point at,

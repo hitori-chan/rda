@@ -9,6 +9,7 @@ passes find. The files named here are in `python/rda/`.
 - [The passes](#the-passes), and [how they run](#how-they-run)
 - How they decide: [object files](#object-files), [the Linux
   kernel](#the-linux-kernel) and [its own types](#a-kernels-own-types),
+  [a variable number of arguments](#a-variable-number-of-arguments),
   [segments and memory](#segments-and-memory), [calls that never
   return](#calls-that-never-return), [the unwind
   table](#the-unwind-table), [functions nothing
@@ -24,7 +25,7 @@ flowchart TB
     A[IDA's analysis] --> code
     subgraph code [code and pointers]
         direction LR
-        p0[relocs] --> p0b[linux] --> p1[fixups] --> p1b[bss] --> p1c[execs] --> p2[noreturn] --> p3[symbols] --> p3b[prologues] --> p3c[unwind] --> p4[split] --> p4b[btf] --> p5[pointers] --> p5b[uncalled] --> p6[imports] --> p6b[slots]
+        p0[relocs] --> p0b[linux] --> p1[fixups] --> p1b[bss] --> p1c[execs] --> p2[noreturn] --> p3[symbols] --> p3b[prologues] --> p3c[unwind] --> p4[split] --> p4a[variadic] --> p4b[btf] --> p5[pointers] --> p5b[uncalled] --> p6[imports] --> p6b[slots]
     end
     code --> c
     subgraph c [C and C++]
@@ -46,6 +47,7 @@ flowchart TB
 | `prologues` | makes a function at each `PACIBSP` in code no function holds, where the instruction before doesn't run into it |
 | [`unwind`](#the-unwind-table) | from the unwind table of an ELF (`.eh_frame`) or a 64-bit Windows program (`.pdata`), and an object file's symbols: marks the callees that never return, ends functions where they end, makes those IDA left out, and gives each part a compiler moved to its own function |
 | [`split`](#functions-run-together) | makes again the functions IDA ran together |
+| [`variadic`](#a-variable-number-of-arguments) | on x86-64 (not Windows) and AArch64, gives the functions with a variable number of arguments a prototype with `...`, so that their callers have no parameters of theirs |
 | [`btf`](#a-kernels-own-types) | gives the functions of the Linux kernel and its modules, and those a module calls of its kernel, the prototypes and types the kernel keeps of itself |
 | `pointers` | makes the aligned words in data that point into a segment offsets, so a vtable slot refers to its method; not in a cache's own tables |
 | [`uncalled`](#functions-nothing-calls) | makes the functions nothing calls: those only a pointer refers to, and those others end with a jump to |
@@ -133,16 +135,6 @@ between two of the file's symbols:
   `__x86_indirect_thunk_array`), which IDA may keep, and in a module IDA
   gives the first away where it takes such a jump, after a trap, for a
   function: the pass gives the names back.
-- **`_printk(format, …)`** and others that take a variable number of
-  arguments. Hex-Rays knows one by the SSE or SIMD registers it keeps, and
-  the kernel uses none. On x86-64 it counts up to 26 parameters, and then
-  finds no C for a function that gives fewer; on AArch64 nine, or eight
-  `double` before the `...`. The pass reads how many arguments one names in
-  the `va_list` it fills (`variadic.py`, `variadic_arm64.py`), and gives it
-  a prototype with `...`, which a decompile of it leaves (`linux.held`). On
-  AArch64 it does so in any ELF file, firmware too; but one that names
-  eight or more there keeps no register to count, and stays as Hex-Rays has
-  it.
 
 A note counts the keys whose place has neither a `nop` nor their jump, and
 says so when a table has a layout rda doesn't know: that of a kernel whose
@@ -202,6 +194,36 @@ to` a member and `fn mem` say which `element` a row is in.
 Functions GCC made another of (`f.isra.0`) or split off (`f.cold`) have
 other parameters, and get none; nor does one that is passed, by value, a
 structure [IDA ends at](IDA.md#types-and-names).
+
+## A variable number of arguments
+
+Hex-Rays knows a function like `fail(format, ...)` by the SSE or SIMD
+registers it keeps.
+
+- **On x86-64 it knows only once it has decompiled it.** Before that, a
+  caller passes it whatever the six argument registers hold, takes those it
+  doesn't set as parameters of its own, and so do its callers. Of the
+  functions of libgit2, one in five had more in the C than they take
+  ([measured](RESEARCH.md#parameters-nobody-gave)).
+- **A kernel or firmware keeps no such register**, so it never knows. On
+  x86-64 it counts up to 26 parameters, and finds no C for a function that
+  gives fewer; on AArch64 nine, or eight `double` before the `...`.
+
+The `variadic` pass (`variadic.py`, `variadic_arm64.py`) reads how many
+arguments a function names in the `va_list` it fills, and gives it a
+prototype with `...`: Hex-Rays' own where that says as many, which has the
+types too. An argument that calls pass a string for is a `const char *`.
+The prototypes Hex-Rays had guessed for the callers, and for theirs, go.
+What a person typed stays.
+
+A decompile of such a function leaves the prototype (`variadic.held`). Some
+read an optional argument straight from its register (`open`'s third):
+their own C has it as a parameter, their callers' the `...`, and `dec` says
+so.
+
+Not found: one that names all the registers' arguments on AArch64, since it
+keeps none to count, and those of Windows and Apple's AArch64, whose
+`va_list` is a pointer.
 
 ## Segments and memory
 

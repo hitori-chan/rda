@@ -297,6 +297,14 @@ def _constants(cf) -> dict[int, set[str]]:
     return {i: s for i, s in v.values.items() if s}
 
 
+def written(cf) -> set[int]:
+    """The local variables something writes, all or a part, or takes the
+    address of."""
+    v = _Writes()
+    v.apply_to(cf.body, None)
+    return set(v.values)
+
+
 class _Writes(hx.ctree_visitor_t):
     def __init__(self):
         super().__init__(hx.CV_FAST)

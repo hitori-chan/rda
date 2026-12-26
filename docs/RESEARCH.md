@@ -240,6 +240,33 @@ the unwind table names (2026-12-23):
   8,000 functions of `libssl`, `libcurl` and `libstdc++` is missing;
   without the three rules there, 22 were.
 
+### Parameters nobody gave
+
+Three C libraries built with `-O2` for x86-64 and stripped, each function
+decompiled once, in the order of its address, and held to the debug
+information of the same build (2026-12-26). "More" and "fewer" are the
+functions whose C has more or fewer parameters than the source:
+
+| | functions | rda 0.58.0: equal, fewer, more | with the [`variadic` pass](PASSES.md#a-variable-number-of-arguments) |
+|---|---|---|---|
+| libgit2 1.5.1, GCC | 2,666 | 2,012, 130, **524** | 2,488, 157, **21** |
+| libgit2 1.5.1, clang | 2,736 | 2,074, 146, **516** | 2,515, 179, **42** |
+| zstd 1.6.0, GCC | 472 | 448, 5, 19 | the same |
+| zstd 1.6.0, clang | 518 | 486, 14, 18 | the same |
+| zlib, GCC | 120 | 112, 8, 0 | the same |
+| zlib, clang | 120 | 112, 3, 5 | the same |
+
+- **libgit2's 500** come from eleven functions with a variable number of
+  arguments, `git_error_set` first: IDA takes each for one of six
+  parameters until it has decompiled it.
+- **The pass finds** all eleven in 0.2 s, and in glib and libc, 58 and 71:
+  none that isn't one, by their names, and each with the number it names,
+  or one more where it always reads the next (`g_strconcat`).
+- **What is left** is mostly calls through a pointer without a prototype,
+  which take whatever the argument registers hold.
+- **Fewer** are mostly parameters the function doesn't use, or two that
+  the C has as one `__int128`.
+
 ### Windows programs
 
 `python314.dll` of CPython 3.14.11, for each architecture python.org

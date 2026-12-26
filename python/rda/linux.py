@@ -18,12 +18,6 @@ each module: the `linux` recovery pass, and what the C has of them.
   names, of which IDA took another; in a module it gives the first to a
   jump there that it takes for a function: one after a warning.
 
-- **`_printk(…)`** and others with a variable number of arguments
-  (`variadic.py`) are functions like any other to Hex-Rays, which knows one
-  by the SSE or SIMD registers it keeps, and the kernel uses none. On x86 it
-  counts up to 26 parameters, and finds no C for a function that gives
-  fewer; on AArch64 nine, or eight `double` before the `...`.
-
 The pass gives each such instruction a reference to where the code goes on,
 and to the key. What that isn't enough for, `before` and `_Hook` do as a
 function is decompiled: the second way of a jump, which IDA forgets when it
@@ -31,7 +25,6 @@ analyses that again; a key's jump, as the read of the key that the source
 has; and a trap that returns, `__WARN()`."""
 
 import bisect
-import contextlib
 import json
 import mmap
 import re
@@ -57,7 +50,6 @@ from . import annot, ctx, elf, err, fmt, hooks, ida, names, origin, relocs, vari
 
 _NODE = "$ rda linux"
 _BLOB = "L"
-_VARIADIC = "V"
 _KEYS, _BUGS = "__jump_table", "__bug_table"
 _NOPS = {"nop", "NOP", "HINT", "c.nop"}
 _NOP_BYTES = b"\x66\x90", b"\x3e\x8d\x74\x26\x00"  # `xchg ax, ax` and 32-bit x86's `lea`, to IDA
@@ -94,7 +86,6 @@ class _Ways(NamedTuple):
     tracer: int | None  # `__fentry__`
     thunks: set[int]  # `__x86_indirect_thunk_rax` and its like
     all: list[int]  # keys and warnings, in order
-    variadic: dict[int, str]  # a function that takes a variable number of arguments → its prototype
 
     def within(self, ranges: list[tuple[int, int]]) -> list[int]:
         return [
@@ -146,33 +137,9 @@ def run() -> dict:
     recover.callers_go_on({f for f in map(ida.func_start, [*on, *thunks]) if f is not None})
     _return_thunk()
     ida_auto.auto_wait()
-    given = _variadic(tracer) if _x86_64() and (keys or warnings or tracer != ida.BADADDR) or variadic.arm64() else {}
-    node.delblob(0, _VARIADIC)
-    kept = given | _tell(calls)
-    node.setblob(json.dumps([(f - base, c) for f, c in kept.items()]).encode(), 0, _VARIADIC)
-    _known.clear()
-    found = {
-        "static_keys": len(read),
-        "warnings": len(warnings),
-        "variadic": len(given),
-        "linux_ways": len(read) + len(on),
-    }
+    variadic.record("warnings", _tell(calls))
+    found = {"static_keys": len(read), "warnings": len(warnings), "linux_ways": len(read) + len(on)}
     return {k: v for k, v in found.items() if v}
-
-
-def _x86_64() -> bool:
-    return ida_idp.ph_get_id() == ida_idp.PLFM_386 and ida.width() == 8
-
-
-def _variadic(tracer: int) -> dict[int, str]:
-    """The functions that take a variable number of arguments, each given
-    its prototype."""
-    out = {}
-    for f, n in variadic.find(tracer).items():
-        kinds = ["const char *" if variadic.takes_text(f, i) else "__int64" for i in range(n)]
-        out[f] = f"__int64 f({', '.join(f'{k} a{i}' for i, k in enumerate(kinds, 1))}, ...);"
-        _keep(f, out[f])
-    return out
 
 
 def _tell(calls: dict[int, bytes | None]) -> dict[int, str]:
@@ -183,7 +150,7 @@ def _tell(calls: dict[int, bytes | None]) -> dict[int, str]:
     out = {}
     for call, message in calls.items():
         f = _target(call)
-        if f is None or f not in out and not _keep(f, _WARNS):
+        if f is None or f not in out and not variadic.keep(f, _WARNS):
             continue
         out[f] = _WARNS
         t, p = ida_typeinf.tinfo_t(), ida_typeinf.tinfo_t()
@@ -211,19 +178,6 @@ def _asked(message: bytes) -> list[str]:
 
 def _target(call: int) -> int | None:
     return next((x.to for x in ida.refs_from(call) if x.iscode and x.type != ida_xref.fl_F), None)
-
-
-def _keep(f: int, c: str) -> bool:
-    """`f` has the prototype `c`, or another with `...`; not so if a person
-    gave it one."""
-    if ida_nalt.is_userti(f):
-        return False
-    t = ida_typeinf.tinfo_t()
-    if not (ida_nalt.get_tinfo(t, f) and ida_typeinf.is_vararg_cc(t.get_cc())):
-        if ida_typeinf.parse_decl(t, None, c, ida_typeinf.PT_SIL) is None:
-            return False
-        ida_typeinf.apply_tinfo(f, t, ida_typeinf.TINFO_GUESSED)
-    return True
 
 
 def _thunks() -> list[int]:
@@ -544,7 +498,6 @@ def _ways() -> _Ways:
         n = ida.node(_NODE)
         b = n.getblob(0, _BLOB) if n is not None else None
         keys, warnings, tracer, thunks = json.loads(b) if b else ([], [], None, [])
-        given = n.getblob(0, _VARIADIC) if n is not None else None
         known = {ea + base: Key(ea + base, to + base, of + base, by, off) for ea, to, of, by, off in keys}
         on = {ea + base for ea in warnings}
         _known.clear()
@@ -554,7 +507,6 @@ def _ways() -> _Ways:
             None if tracer is None else tracer + base,
             {ea + base for ea in thunks},
             sorted([*known, *on]),
-            {f + base: c for f, c in (json.loads(given) if given else ())},
         )
     return _known[at]
 
@@ -580,15 +532,17 @@ def unseen(callee: int) -> bool:
 def hook() -> bool:
     """This is a Linux kernel or module: Hex-Rays' microcode is rewritten."""
     ways = _ways()
-    if not ways.all and ways.tracer is None and not ways.variadic:
+    if not ways.all and ways.tracer is None:
         return False
     if not _hooked:
         _hooked.append(_Hook())
         _hooked[0].hook()
-        with hooks.hexrays():  # IDA's window may have decompiled one since
-            for f, c in ways.variadic.items():
-                _keep(f, c)
     return True
+
+
+def tracer() -> int | None:
+    """`__fentry__`, which changes no register."""
+    return _ways().tracer
 
 
 def before(f: int) -> None:
@@ -604,23 +558,12 @@ def before(f: int) -> None:
             ida_xref.add_cref(ea, after, ida_xref.fl_F)
 
 
-@contextlib.contextmanager
 def held(functions: list[int]):
     """Around a decompile of `functions`: their jumps and traps go on, and
-    one that takes a variable number of arguments keeps its prototype, over
-    which Hex-Rays saves a guess of its own unless it is a person's."""
-    mine = []
+    one that takes a variable number of arguments keeps its prototype."""
     for f in functions:
         before(f)
-        c = _ways().variadic.get(f)
-        if c is not None and _keep(f, c):
-            ida_nalt.set_userti(f)
-            mine.append(f)
-    try:
-        yield
-    finally:
-        for f in mine:
-            ida_nalt.clr_userti(f)
+    return variadic.held(functions)
 
 
 def note(f: int) -> str | None:
