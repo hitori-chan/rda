@@ -14,11 +14,6 @@ no other decompiler:
 
 ## Next
 
-1. **`xref to` data from the part GCC splits off a function**
-   (`f.cold`), through a register the rest set: read with what the
-   registers hold at the jump there. Now the access is only under
-   `*($p + N)`, its base "on entry".
-
 ida-nexus's
 [deadlock](RESEARCH.md#ida-nexus-deadlocks-on-an-interrupt-as-a-call-ends)
 is [reported](https://github.com/HexRaysSA/ida-nexus/issues/94). Another

@@ -2,6 +2,7 @@
 recovery pass. The table has where functions start and end, and so which calls
 never return: a compiler ends a function with a call only where that is so."""
 
+from collections.abc import Generator
 from typing import NamedTuple
 
 import ida_auto
@@ -13,10 +14,10 @@ import ida_netnode
 import ida_xref
 
 from .. import ida
-from . import flow, noreturn
+from . import cold, flow, noreturn
 
 
-def run() -> dict:
+def run() -> Generator[None, None, dict]:
     """What the unwind table (ehframe.py) knows and IDA doesn't: where each
     function ends, so IDA doesn't run on into the next; and that each
     address it names is a function, one that only code's or data's pointers
@@ -32,8 +33,8 @@ def run() -> dict:
 
     table = records()
     if not table:
-        return {}
-    back = moved.give_back(table, _veneers()) if table[0].sure else 0
+        return {"parts_moved": (yield from moved.give_back(_split_off(table), []))}
+    back = (yield from moved.give_back(table, _veneers())) if table[0].sure else 0
     _cut(table)
     made = 0
     for parts in (False, True):  # functions first: IDA gives them the parts they jump to
@@ -61,6 +62,8 @@ def run() -> dict:
         _cut(table)
     if table[0].sure:
         moved.whole(table)
+    else:  # now that their functions are there, and calls that end one do
+        back = yield from moved.give_back(_split_off(table), [])
     return {"functions_unwound": made, "noreturn_unwound": ended, "parts_moved": back}
 
 
@@ -165,6 +168,13 @@ def _ended(table: list[_Record]) -> int:
         marked |= found
         noreturn.mark(found)
     return len(marked)
+
+
+def _split_off(table: list[_Record]) -> list[_Record]:
+    """The parts GCC split off that IDA has as functions, by address."""
+    ends = {r.ea: r.end for r in table}
+    of = cold.owners(table)
+    return [_Record(ea, ends.get(ea) or ida.func_end(ea), True, of=f) for ea, f in sorted(of.items())]
 
 
 def _callee_past(call: int, last: bool = False) -> int | None:

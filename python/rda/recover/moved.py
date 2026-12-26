@@ -1,4 +1,5 @@
-"""The parts a Windows compiler moved out of its functions, given back.
+"""The parts a compiler moved out of its functions, given back: a Windows
+compiler's, and those GCC splits off (`f.cold`) in a program with symbols.
 
 A Windows unwind table (pdata.py) says of each piece of code whether it is a
 function or a part, but on ARM64 not of what; there a branch may also be too
@@ -8,6 +9,8 @@ ends there. The branches say whose they are."""
 
 import bisect
 import collections
+import itertools
+from collections.abc import Generator, Iterable
 
 import ida_auto
 import ida_bytes
@@ -17,6 +20,7 @@ import ida_xref
 from .. import annot, ida
 
 VENEER = 12  # bytes
+_AT_ONCE = 200  # parts, or functions IDA analyses again, in a step
 
 
 def _owners(table: list, veneers: list[int]) -> dict[int, int]:
@@ -68,37 +72,61 @@ def _owners(table: list, veneers: list[int]) -> dict[int, int]:
     return {start: f for start, f in of.items() if f is not None} | {r.ea: r.of for r in table if r.moved and r.of}
 
 
-def give_back(table: list, veneers: list[int]) -> int:
+def give_back(table: list, veneers: list[int]) -> Generator[None, None, int]:
     """Each part and each of the linker's jumps in the function it is of,
     and in no other. How many were elsewhere."""
     done = 0
     for _ in range(4):  # what no function held may lead to more
-        n = _once(table, veneers)
+        n = yield from _once(table, veneers)
         done += n
         if not n:
             break
     return done
 
 
-def _once(table: list, veneers: list[int]) -> int:
+def _once(table: list, veneers: list[int]) -> Generator[None, None, int]:
     spans = sorted([(r.ea, r.end) for r in table if r.moved] + [(v, v + VENEER) for v in veneers])
     now = {start: ida.func_start(start) for start, _ in spans}
     of = {start: f for start, f in _owners(table, veneers).items() if ida.func_start(f) == f}
     wrong = [(start, end) for start, end in spans if start in of and now[start] != of[start]]
     changed = set()
-    for start, _ in wrong:
-        while (f := ida.func_start(start)) not in (None, of[start]) and _take(f, start):
-            changed.add(f)
-    for start, end in spans:  # those cut off with one too
-        f = of.get(start, now[start])
-        if f is not None and ida.func_start(start) is None and ida.func_start(f) == f:
-            if ida_funcs.append_func_tail(ida_funcs.get_func(f), start, end):
+
+    def put(some: Iterable[tuple[int, int]]) -> None:
+        for start, end in some:
+            f = of.get(start, now[start])
+            if f is not None and ida.func_start(start) is None and ida.func_start(f) == f:
+                for lo, hi in _free(start, end):  # IDA may have some of it there
+                    if ida_funcs.append_func_tail(ida_funcs.get_func(f), lo, hi):
+                        changed.add(f)
+
+    for some in itertools.batched(wrong, _AT_ONCE):
+        for start, _ in some:
+            while (f := ida.func_start(start)) not in (None, of[start]) and _take(f, start):
                 changed.add(f)
-    for f in sorted(changed):
-        if ida.func_start(f) == f:
-            ida_funcs.reanalyze_function_ea(f)
-    ida_auto.auto_wait()
+        put(some)
+        yield
+    put(spans)  # those cut off with one too
+    for some in itertools.batched(sorted(changed), _AT_ONCE):
+        for f in some:
+            if ida.func_start(f) == f:
+                ida_funcs.reanalyze_function_ea(f)
+        ida_auto.auto_wait()
+        yield
     return sum(ida.func_start(start) == of[start] for start, _ in wrong)
+
+
+def _free(start: int, end: int) -> list[tuple[int, int]]:
+    """What no function holds of [start, end), as (start, end)."""
+    out, at = [], start
+    while at < end:
+        if (c := ida_funcs.get_fchunk(at)) is not None:
+            at = c.end_ea
+            continue
+        c = ida_funcs.get_next_fchunk(at)
+        to = min(end, c.start_ea) if c is not None else end
+        out.append((at, to))
+        at = to
+    return out
 
 
 def whole(table: list) -> None:

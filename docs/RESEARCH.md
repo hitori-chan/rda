@@ -331,6 +331,30 @@ jump leads:
 - **libcrypto 3**, 12,230 functions that its unwind table describes: the
   pass adds none, in 1.7 s.
 
+### Parts with a symbol
+
+GCC's part of a function that runs seldom (`f.cold`) has a symbol, so IDA
+makes a function of it, and `f` ends in a call that isn't there. Two
+modules of Linux 7.3.11, and rda with the parts [given
+back](PASSES.md#the-unwind-table) (2026-12-27):
+
+| | `wireguard.ko` | `nfsd.ko` |
+|---|---|---|
+| functions with such a part | 18 | 154 |
+| whose C calls it, before (rda 0.59) | 17 | 154 |
+| with | 0 | 0 |
+| `JUMPOUT` in their C, before | 2 | 21 |
+| with | 0 | 0 |
+| time, more than before | 0.04 s | 0.9 s |
+
+- **What such a call hides**: `return wg_newlink.cold();` is
+  `dump_stack(); return v10;`.
+- **None is left** in `bluetooth.ko` (714), `affs.ko` (43) and
+  `squashfs.ko` (32), where static functions of one name have parts of one
+  name too.
+- **`xref to`** lists what the part reads and writes through a register
+  its function set, which was under `*($p + N)` alone.
+
 ### Object files
 
 An object file has relocations no linker has resolved. The same C

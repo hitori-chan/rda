@@ -286,9 +286,17 @@ symbols have it for those the table lacks.
   isn't marked, since a wrong mark hides the code after the calls.
 - **An entry inside another function** is a function when a pointer in
   data refers to it or another function jumps to it.
-- **A part the compiler moved out of a function** (`f.cold`) has an
-  entry too: its record starts with a frame, or follows its function's,
-  whose jumps alone lead to it.
+- **A part the compiler moved out of a function** has an entry too: its
+  record starts with a frame, or follows its function's, whose jumps
+  alone lead to it.
+- **A symbol for such a part** (GCC's `f.cold`) has IDA make a function of
+  it, and `f`'s C end in a call that isn't there: `return f.cold(v5);`.
+  It is given back to the one function whose jumps lead to it, with or
+  without a table ([how many](RESEARCH.md#parts-with-a-symbol)); its name
+  stays, as a label. That function has its name, or jumps there with its
+  frame still there: one may be named `cold` itself (Zig's `t.cold`). Not
+  one a person named, typed or commented on, and not in a Mach-O, where
+  Clang's `f.cold.1` is a function that `f` calls.
 
 ### On Windows
 

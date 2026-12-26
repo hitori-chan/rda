@@ -58,7 +58,7 @@ rda open [FILE | ALIAS] [--kext BUNDLE... | --image IMAGE... | --arch ARCH] [--p
 | `sha256`, `processor`, `file_type`, `functions`, `segments`, `images` | as in [`info`](#rda-info) |
 | `functions_added` | the functions the passes found |
 | `functions_unwound` | the functions the unwind table names that IDA had left out or run into another |
-| `parts_moved` | the parts of functions, elsewhere in the program, that IDA had given to another function (Windows) |
+| `parts_moved` | the parts of functions, elsewhere in the program, that IDA had given to another function (Windows), or made one of (`f.cold`) |
 | `functions_uncalled` | the functions made that nothing calls: only a pointer refers to them, others end with a jump to them, or nothing refers to them |
 | `noreturn_unwound` | the callees that table shows never return |
 | `functions_split` | the functions IDA ran into others that the passes made again |
@@ -539,8 +539,7 @@ access starts, a loop's first turn or an index of 0:
 - **At most 256 functions** are read, the nearest first
   (`-f 'function ~ NAME'` reads those you name).
 - **Not here** but under `'*($p + N)'`: an access through a pointer the
-  function was given, and one in the part GCC splits off a function
-  (`f.cold`) through a register the rest set.
+  function was given.
 
 ### rda cg
 

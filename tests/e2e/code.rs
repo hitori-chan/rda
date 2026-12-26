@@ -192,6 +192,58 @@ fn a_librarys_function_keeps_its_mark() {
     assert_eq!(e.ok(&["py", renamed]).trim(), "true");
 }
 
+/// The parts GCC split off functions, which symbols name (`step.cold`), are
+/// in their functions, whatever stands in the way (split.c), and a function
+/// that is only named so stays one. No C has a call of a part, nor of what
+/// lies behind a call that ends a function, and what `step`'s does through
+/// a register has an address. A part a person commented on stays as it was,
+/// and an address in one is no order to delete its function.
+#[test]
+fn parts_split_off() {
+    let e = Env::new(&["split"]);
+    let functions = || col(&e.rows("fn ls"), "address chunks size");
+    e.ok("open split --no-recover");
+    e.ok("cmt set stop.cold seldom");
+    e.ok("open split --recover");
+    let mut expected = vec![
+        "00400160 - 9",
+        "00400169 - 15",
+        "00400178 - 7",
+        "00400197 - 14", // stop.cold
+        "00400250 - 6",
+        "00400260 2 102", // step
+        "004002b0 - 35",  // stop
+        "004002e0 2 129", // both
+        "00400350 3 97",  // keyed
+        "004003b0 2 63",  // fails
+        "004003e0 2 67",  // init, of setup.cold
+        "00400410 2 30",  // D1, of D2.cold
+        "00400420 - 35",  // cache.cold
+        "00400450 - 11",
+        "00400460 2 152",
+        "004004e0 2 55", // the other step
+        "00400500 - 32",
+    ];
+    assert_eq!(functions(), expected);
+
+    e.ok("close --no-save");
+    e.ok("open split --fresh");
+    expected.remove(3);
+    expected[5] = "004002b0 2 49";
+    assert_eq!(functions(), expected);
+    let c = e.ok("dec both");
+    assert_eq!(c.matches("oops(").count(), 2, "{c}");
+    let c = e.ok("dec both fails");
+    has(&c, &["= 9;"]);
+    lacks(&c, &["cold"]);
+    has(&e.ok("dec warm"), &["return cache.cold("]);
+    let to = e.rows("xref to recs+0xc");
+    assert_eq!(
+        col(&to, "from value"),
+        ["0040018b 0x7", "00400199 0x3", "004001e3 0x9"]
+    );
+}
+
 /// Where functions end, which the unwind table says and IDA doesn't know: at
 /// a call of an import that never returns (not one with a trap after it, nor
 /// one that returns to other code, or by its library's declaration), at

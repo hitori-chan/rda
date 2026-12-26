@@ -68,8 +68,8 @@ PASSES = [  # rda's own: name, version, what it does (progress), the pass; the l
     ("noreturn", 9, "calls that never return", noreturn.run),
     ("symbols", 1, "functions at symbols", functions.at_symbols),
     ("prologues", 1, "functions at prologues", functions.at_prologues),
-    # 2: calls that end one; tails; no moved parts; 3: Windows'; 4: an object file's symbols
-    ("unwind", 4, "functions of the unwind table", unwind.run),
+    # 2: calls that end one; tails; no moved parts; 3: Windows'; 4: an object file's symbols; 5: `f.cold`
+    ("unwind", 5, "functions of the unwind table", unwind.run),
     # 2: a thunk with `endbr64` made whole; 3: not where IDA guesses that a call goes
     ("split", 3, "functions IDA ran together", functions.split),
     ("btf", 1, "a Linux kernel's types", linuxtypes.run),
