@@ -1329,14 +1329,10 @@ fn linuxs_variadic_functions() {
                 &["log_3(__int64 a1, __int64 a2, const char *a3, ...)"],
             );
             has(&c("log_8"), &["__int64 a8, ...)"]);
-            let own = e.run(&format!("-d {by} dec log_rarely"));
-            if by == "gcc" {
-                has(&own.out, &["(__int64 a1, const char *a2, ...)"]);
-            } else {
-                // its own C has the registers it keeps as parameters
-                has(&own.out, &[" a1, __int64 a2, __int64 a3, "]);
-                has(&own.err, &["after the first 2, and its callers' C"]);
-            }
+            has(
+                &c("log_rarely"),
+                &["log_rarely(__int64 a1, const char *a2, ...)"],
+            );
             lacks(&c("keeps"), &["..."]);
         }
         has(&c("calls"), &["log_rarely(", r#", "%d\n", "#]);
@@ -1881,6 +1877,9 @@ fn a_programs_variadic_functions() {
         let found = e.obj(&format!("open {file} --name {by}"));
         assert_eq!(found["variadic"], 3, "{found}");
         right(by);
+        // again, with the C of all of them kept
+        e.ok(&format!("-d {by} open {file} --recover"));
+        right(by);
         e.ok(&format!("-d {by} close"));
         let old = format!("{by}-old");
         e.ok(&format!("open {file} --name {old} --fresh --no-recover"));
@@ -1890,6 +1889,64 @@ fn a_programs_variadic_functions() {
         let found = e.obj(&format!("-d {old} open {file} --recover"));
         assert_eq!(found["variadic"], 3, "{found}");
         right(&old);
+    }
+}
+
+/// A parameter with another name leaves the `...` of one like `open`, whose
+/// own C has a third: but for that third, which is said.
+#[test]
+fn a_parameter_before_the_dots() {
+    let e = Env::new(&["logs_gcc.so"]);
+    e.obj("open logs_gcc.so");
+    e.ok("lvar rename sub_1250 a1 name");
+    let own = e.run("dec sub_1250");
+    has(&own.out, &["sub_1250(__int64 name, __int64 a2, ...)"]);
+    has(&own.err, &["an argument it doesn't name from its register"]);
+    has(&e.ok("dec copies"), &["sub_1250(a2, 2)"]);
+    has(
+        &e.ok("export"),
+        &["'__int64(__int64 name, __int64 a2, ...)'"],
+    );
+    e.ok("undo");
+    has(&e.ok("dec sub_1250"), &[" a1, int a2, unsigned int a3)"]);
+    let o = e.run("lvar rename sub_1250 a3 mode");
+    has(&o.err, &["of which it names 2: ", "pass it 3, always"]);
+}
+
+/// mixed.c by GCC, for AVX too, by clang, without optimising too, and for
+/// AArch64: what a function names before its `...` in SSE or SIMD registers,
+/// and one that only jumps lead to. A search's callers have each argument.
+#[test]
+fn doubles_before_the_dots() {
+    let files = [
+        "mixed_gcc.so",
+        "mixed_avx.so",
+        "mixed_clang.so",
+        "mixed_plain.so",
+        "mixed_arm64.o",
+    ];
+    let e = Env::new(&files);
+    for file in files {
+        let by = file.split('.').next().unwrap();
+        let found = e.obj(&format!("open {file} --name {by}"));
+        assert_eq!(found["variadic"], 4, "{file}: {found}");
+        for (f, wants) in [
+            (
+                "brighten",
+                ["(__int64 a1, __int64 a2)", "(a1, a2, 1.5, 20.0, 0)"],
+            ),
+            ("both", [" a3)\n", ", 0.5, 0.0, \"depth\", 8, 0)"]),
+            ("report", [" a1)\n", "(\"%s: %d\\n\", 0.25, a1, 3)"]),
+            ("reports", [" a1, int a2)\n", "report(a1)"]),
+            ("adds", [" a1, unsigned int a2)\n", "total(2, 2.0, a1, a2)"]),
+            ("total", ["double a2, ...)", " * "]),
+            ("warns", ["a1)\n", "\"%s: hm\\n\", a1)"]),
+            ("warns_of", [" a2)\n", "\"%s: %d\\n\", a1, a2)"]),
+        ] {
+            has(&e.ok(&format!("-d {by} dec {f}")), &wants);
+        }
+        lacks(&e.ok(&format!("-d {by} export")), &["type apply"]);
+        e.ok(&format!("-d {by} close"));
     }
 }
 

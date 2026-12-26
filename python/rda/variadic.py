@@ -13,7 +13,9 @@ or eight `double` before the `...`.
 A function that calls `va_start` keeps the registers of the arguments it
 doesn't name side by side, and fills a `va_list`: 8 times the registers it
 names, where the arguments on the stack are, and where the registers are.
-AArch64's are read by `variadic_arm64.py`.
+How many `double` it names, the same way: 48 and 16 times those. A compiler
+leaves that out where the function reads no other `double`; its C has them
+then. AArch64's are read by `variadic_arm64.py`.
 """
 
 import contextlib
@@ -34,11 +36,11 @@ import ida_typeinf
 import ida_ua
 import ida_xref
 
-from . import err, hooks, ida, names, variadic_arm64
+from . import ctx, err, hooks, ida, names, variadic_arm64
 
-_NAMED = re.compile(  # 8 * the registers named: mov dword [rsp or rbp + N], or with the next field, 48, to a register
-    rb"(?:\xc7(?:\x04\x24|\x44\x24.|\x84\x24.{4}|\x45.|\x85.{4})[\x08\x10\x18\x20\x28\x30]"
-    rb"|[\x48\x49][\xb8-\xbf][\x08\x10\x18\x20\x28\x30]\0\0\0\x30)\0\0\0",
+_NAMED = re.compile(  # 8 * the registers named: mov dword [rsp or rbp + N] or [rax], or with the next field, 48 or more, to a register
+    rb"(?:\xc7(?:\x04\x24|\x44\x24.|\x84\x24.{4}|\x45.|\x85.{4}|[\0-\x03\x06\x07])[\x08\x10\x18\x20\x28\x30]"
+    rb"|[\x48\x49][\xb8-\xbf][\x08\x10\x18\x20\x28\x30]\0\0\0[\x30\x40\x50\x60\x70\x80\x90\xa0\xb0])\0\0\0",
     re.S,
 )
 _ARGUMENTS = 7, 6, 2, 1, 8, 9  # rdi, rsi, rdx, rcx, r8, r9, as IDA counts registers
@@ -47,30 +49,69 @@ _LOST = 0, 1, 2, 6, 7, 8, 9, 10, 11  # by a call
 _IMPLIED = dict.fromkeys(("movs", "stos", "lods", "scas", "cmps"), (1, 6, 7))  # what else these change
 _IMPLIED |= dict.fromkeys(("mul", "imul", "div", "idiv", "cdq", "cqo", "cwd", "rdtsc", "rdmsr", "cmpxchg"), (0, 2))
 _IMPLIED |= {"cpuid": (0, 1, 2, 3), "xgetbv": (0, 2), "xchg": (0, 1, 2, 6, 7, 8, 9)}
+_SSE = re.compile(rb"\x0f\x29|\xc5[\x78\xf8]\x29")  # movaps, vmovaps to memory
 _MOST = 600  # instructions looked at of one function
+_AFTER = 40  # of those behind a `va_list` that says nothing of `double`
 _NODE = "$ rda variadic"
 _BLOBS = {"pass": "V", "warnings": "W"}  # who gave a prototype
 
 
-def run() -> dict:
-    from . import linux
+def run():
+    """The pass, a step a decompile."""
+    from . import decomp, linux
 
     if not arm64() and not _system_v():
         return {}
-    given, texts = {}, {}
-    for f, n in find(linux.tracer()).items():
-        texts[f] = [takes_text(f, i) for i in range(n)]
-        kinds = [f"{'const char *' if text else '__int64'} a{i}" for i, text in enumerate(texts[f], 1)]
-        given[f] = f"__int64 f({', '.join(kinds)}, ...);"
-        keep(f, given[f])
+    decomp.forget()  # C kept from before has none of this
+    found = {f: Named([takes_text(f, i) for i in range(n)], simd) for f, (n, simd) in find(linux.tracer()).items()}
+    found = {f: named for f, named in found.items() if keep(f, named.c())}
     record("pass", {})  # Hex-Rays is asked for its own: none is held
-    _forget_guesses(list(given))
-    ours = {f: c for f, c in given.items() if not _known_to_hexrays(f, texts[f], c)}
-    record("pass", ours)
-    alone = {f for f in ours if _reads_its_registers(f, len(texts[f]))}
-    record("pass", ours, alone)
-    record("pass", ours, {f for f in alone if _counted_well(f)})
-    return {"variadic": len(given)} if given else {}
+    _forget_guesses(list(found))
+    known, late = set(), []
+    for f, named in found.items():
+        yield
+        if _known_to_hexrays(f, named, late):
+            known.add(f)
+    alone, ours = set(), {f: named for f, named in found.items() if f not in known}
+    record("pass", {f: named.c() for f, named in ours.items()})
+    for f, named in ours.items():
+        yield
+        reads, simd = _read_as_they_came(f, named, late)
+        if reads:
+            alone.add(f)
+        if named.simd is None and simd and not ida_nalt.is_userti(f):
+            named.simd = simd
+            ida_nalt.del_tinfo(f)
+            keep(f, named.c())
+    given = {f: named.c() for f, named in ours.items()}
+    record("pass", given, alone)
+    for f in list(alone):
+        yield
+        if not _counted_well(f, ours[f]):
+            alone.discard(f)
+    record("pass", given, alone)
+    _looked[0] = False  # another command may have decompiled one between two steps
+    decomp.forget()
+    if late:
+        some = ", ".join(names.qualified(f) for f in late[:3]) + (f" and {len(late) - 3} more" if len(late) > 3 else "")
+        ctx.note(
+            f"Hex-Rays gave up on {some}, {decomp.EACH // 1000} s each: the prototypes have `...`, but no types of its"
+        )
+    return {"variadic": len(found)} if found else {}
+
+
+class Named:
+    """The arguments a function names: those in general registers, or behind
+    them on the stack, and whether each is text; then those in SSE or SIMD
+    registers (None: the code doesn't say). In what order they are, no code
+    says: so does Hex-Rays."""
+
+    def __init__(self, texts: list[bool], simd: int | None):
+        self.texts, self.simd = texts, simd
+
+    def c(self) -> str:
+        kinds = ["const char *" if text else "__int64" for text in self.texts] + ["double"] * (self.simd or 0)
+        return f"__int64 f({', '.join(f'{kind} a{i}' for i, kind in enumerate(kinds, 1))}, ...);"
 
 
 def arm64() -> bool:
@@ -115,45 +156,67 @@ def _give(f: int, t: ida_typeinf.tinfo_t) -> None:
     imports.share_type(f)
 
 
-def _known_to_hexrays(f: int, texts: list[bool], c: str) -> bool:
-    """Hex-Rays, asked for the C of `f`, gives it a prototype with `...`
-    after as many: that stays, with those that `texts` says are text. `c`
-    is put back otherwise."""
+def _c(f: int, late: list[int] | None = None):
+    """The C of `f`, made anew; None: it has none, or not in time (`late`)."""
     from . import decomp
 
-    if not _keeps_simd(f) or ida_nalt.is_userti(f):
+    ida_hexrays.mark_cfunc_dirty(f)
+    try:
+        return decomp.decompile(f, cache=False)
+    except err.Err as e:
+        if late is not None and e.code == "decompile_timeout" and f not in late:
+            late.append(f)
+        return None
+
+
+def _known_to_hexrays(f: int, named: Named, late: list[int]) -> bool:
+    """Hex-Rays, asked for the C of `f`, gives it a prototype with `...`
+    after as many: that stays, with those that `named` says are text. Ours
+    is put back otherwise."""
+    if not _keeps_simd(f):
         return False
     ida_nalt.del_tinfo(f)  # it would keep to ours
-    with contextlib.suppress(err.Err):
-        decomp.decompile(f, cache=False)
-    t, details, text = _given(f), ida_typeinf.func_type_data_t(), ida_typeinf.tinfo_t()
-    ida_typeinf.parse_decl(text, None, "const char *a;", ida_typeinf.PT_SIL)
-    if t is None or not t.get_func_details(details) or len(details) != len(texts):
+    _c(f, late)
+    t, details = _given(f), ida_typeinf.func_type_data_t()
+    if t is None or not t.get_func_details(details):
+        same = False
+    else:
+        simd = {i for i, a in enumerate(details) if a.argloc.is_reg1() and a.argloc.reg1() not in _registers()}
+        others = [i for i in range(len(details)) if i not in simd]
+        same = len(others) == len(named.texts) and named.simd in (None, len(simd))
+        same &= all(details[i].type.is_double() or details[i].type.is_float() for i in simd)  # not `__m128d`
+    if not same:
         ida_nalt.del_tinfo(f)
-        keep(f, c)
+        keep(f, named.c())
         return False
-    for i in (i for i, is_text in enumerate(texts) if is_text and details[i].type.is_integral()):
-        details[i].type = text
+    text = ida_typeinf.tinfo_t()
+    ida_typeinf.parse_decl(text, None, "const char *a;", ida_typeinf.PT_SIL)
+    for i, is_text in zip(others, named.texts, strict=True):
+        if is_text and details[i].type.is_integral():
+            details[i].type = text
     if t.create_func(details):
         _give(f, t)
     return True
 
 
-def _reads_its_registers(f: int, named: int) -> bool:
-    """The C of `f`, with its prototype with `...`, has a variable that is
-    set as the function starts and is no parameter: an argument it doesn't
-    name (`open`'s third), read where it came in, not from the `va_list`."""
-    from . import callargs, decomp
+def _read_as_they_came(f: int, named: Named, late: list[int]) -> tuple[bool, int]:
+    """Of the C of `f`, with its prototype with `...`, whose variables are
+    set as the function starts and are no parameters: whether one is an
+    argument it doesn't name (`open`'s third), read where it came in, not
+    from the `va_list`; and how many `double` there are, which it names."""
+    from . import callargs
 
-    try:
-        cf = decomp.decompile(f, cache=False)
-    except err.Err:
-        return False
-    wrote, regs = callargs.written(cf), {ida_hexrays.reg2mreg(r) for r in _registers()[named:]}
-    return any(
-        v.defblk == 0 and v.used and not v.is_arg_var and v.is_reg_var() and v.get_reg1() in regs and i not in wrote
+    if (cf := _c(f, late)) is None:
+        return False, 0
+    wrote = callargs.written(cf)
+    came = {
+        v.get_reg1()
         for i, v in enumerate(cf.get_lvars())
-    )
+        if v.defblk == 0 and v.used and not v.is_arg_var and v.is_reg_var() and i not in wrote
+    }
+    general = {ida_hexrays.reg2mreg(r) for r in _registers()[len(named.texts) :]}
+    simd = [ida_hexrays.reg2mreg(ida_idp.str2reg(f"{'V' if arm64() else 'xmm'}{i}")) for i in range(8)]
+    return bool(came & general), max((i for i, r in enumerate(simd, 1) if r in came), default=0)
 
 
 def _registers() -> list[int]:
@@ -161,27 +224,25 @@ def _registers() -> list[int]:
     return [ida_idp.str2reg(f"X{i}") for i in range(8)] if arm64() else list(_ARGUMENTS)
 
 
-def _counted_well(f: int) -> bool:
+def _counted_well(f: int, named: Named) -> bool:
     """`f` by itself is to Hex-Rays a function of what comes in registers
-    (`open`, of three) and, at most, of where the arguments on the stack
-    start; not of the 26 parameters it counts in others."""
-    from . import decomp
-
+    (`open`, of three) and, if not of all of them, of where the arguments on
+    the stack start; not of the 26 parameters it counts in others, nor of a
+    `double` it makes up."""
     t, details = ida_typeinf.tinfo_t(), ida_typeinf.func_type_data_t()
-    try:
-        known = decomp.decompile(f, cache=False).get_func_type(t) and t.get_func_details(details)
-    except err.Err:
+    if (cf := _c(f)) is None or not cf.get_func_type(t) or not t.get_func_details(details) or details.is_vararg_cc():
         return False
-    if not known or details.is_vararg_cc():
-        return False
-    ways, simd = _registers(), _keeps_simd(f)  # without: a `double` it makes up, and a result it loses
-    return sum(not a.argloc.is_reg1() or a.argloc.reg1() not in ways and not simd for a in details) <= 1
+    regs = [a.argloc.reg1() for a in details if a.argloc.is_reg1()]
+    simd = sum(r not in _registers() for r in regs)
+    beside = len(details) - len(regs) + max(simd - (named.simd or 0), 0)
+    return beside == 0 or beside == 1 and len(regs) - simd < len(_registers())
 
 
 def _keeps_simd(f: int) -> bool:
     """`f` keeps the SSE or SIMD registers of its arguments, near its start:
     `movaps [rsp+N], xmm7`."""
-    return not arm64() and any(b"\x0f\x29" in ida.read(s, min(e - s, 512)) for s, e in ida.chunks(f))
+    kept = variadic_arm64.keeps_simd if arm64() else _SSE.search
+    return any(kept(ida.read(s, min(e - s, 512))) for s, e in ida.chunks(f))
 
 
 def _forget_guesses(functions: list[int]) -> None:
@@ -251,9 +312,19 @@ def held(functions: list[int]):
                 keep(f, c)
 
 
+def for_callers(f: int) -> ida_typeinf.func_type_data_t | None:
+    """The prototype the callers of `f` have it by, where its own C has
+    another."""
+    details = ida_typeinf.func_type_data_t()
+    alone = _held().get(f, ("", False))[1] and not ida_nalt.is_userti(f)
+    return details if alone and (t := _given(f)) is not None and t.get_func_details(details) else None
+
+
 def note(f: int) -> str | None:
     """What the C of `f` alone doesn't say."""
     c, alone = _held().get(f, ("", False))
+    if alone and ida_nalt.is_userti(f) and _given(f) is not None:
+        return f"{names.qualified(f)} reads an argument it doesn't name from its register: a variable that nothing sets"
     if not alone or ida_nalt.is_userti(f):
         return None
     named = c.count(" a")
@@ -263,9 +334,10 @@ def note(f: int) -> str | None:
     )
 
 
-def find(tracer: int | None) -> dict[int, int]:
-    """Each such function → how many arguments it names. `tracer`:
-    `__fentry__`, which changes no register."""
+def find(tracer: int | None) -> dict[int, tuple[int, int | None]]:
+    """Each such function → how many arguments it names in general registers
+    or on the stack, and in SSE or SIMD registers (None: not said).
+    `tracer`: `__fentry__`, which changes no register."""
     if arm64():
         constant, named = variadic_arm64.CONSTANT, variadic_arm64.named
     else:
@@ -302,8 +374,10 @@ def takes_text(f: int, i: int) -> bool:
 
 
 def _text(call: int, reg: int) -> bool:
-    insn, ea = ida_ua.insn_t(), call
+    insn, ea, start = ida_ua.insn_t(), call, ida.func_start(call)
     for _ in range(12):
+        if ea == start or not ida_bytes.is_flow(ida_bytes.get_flags(ea)):
+            return False  # what lies before it doesn't lead here
         ea = ida_bytes.prev_head(ea, ea - 16)
         if ea == ida.BADADDR or not ida_ua.decode_insn(insn, ea) or insn.get_canon_mnem() == "call":
             return False
@@ -322,8 +396,8 @@ def _parent(part: int) -> int | None:
     return of.pop() if len(of) == 1 else None
 
 
-def _named(f: int, part: int | None, tracer: int | None) -> int | None:
-    """How many arguments `f` names before its `...`, read in the order of
+def _named(f: int, part: int | None, tracer: int | None) -> tuple[int, int | None] | None:
+    """How many arguments `f` names before its `...` (`find`), read in the order of
     its code, then in `part`'s from the jump there. None: it has none."""
     regs = {r: ("argument", i) for i, r in enumerate(_ARGUMENTS)}
     frame = _Frame(regs, tracer)
@@ -346,8 +420,9 @@ class _Frame:
     def __init__(self, regs: dict, tracer: int | None):
         self.regs, self.slots, self.there, self.left, self.tracer = regs, {}, None, _MOST, tracer
         self.rex = 0
+        self.found = None  # but for the `double`
 
-    def read(self, f: int, start: int, end: int, at: int, part: int | None) -> int | None:
+    def read(self, f: int, start: int, end: int, at: int, part: int | None) -> tuple[int, int | None] | None:
         fn, insn, ea = ida_funcs.get_func(f), ida_ua.insn_t(), start
         while ea < end and self.left:
             if not (size := ida_ua.decode_insn(insn, ea)):
@@ -357,9 +432,14 @@ class _Frame:
             if part is not None and self.there is None and any(x.to == part for x in ida.refs_from(ea) if x.iscode):
                 self.there = dict(self.regs), self.regs[_SP][1]
             if (where := self._step(insn)) is not None and (n := self._list(where)) is not None:
-                return n
+                if n[1] is not None:
+                    return n
+                if self.found is None:
+                    self.found, self.left = n, min(self.left, _AFTER)
+            if self.found and insn.get_canon_mnem() == "call":  # it has the `va_list`
+                break
             ea += size
-        return None
+        return self.found
 
     def _step(self, insn) -> int | None:
         """What the instruction changes; where on the stack it wrote."""
@@ -410,12 +490,13 @@ class _Frame:
         by = o.addr if o.type == ida_ua.o_displ else 0
         return base + ((by & 0xFFFFFFFF) ^ 0x80000000) - 0x80000000
 
-    def _list(self, wrote: int) -> int | None:
+    def _list(self, wrote: int) -> tuple[int, int | None] | None:
         """The arguments named by the `va_list` that is whole with what was
-        written at `wrote`."""
-        for at in (wrote, wrote - 8, wrote - 16):
-            (a, n), (b, stack), (c, saved) = (self.slots.get(at + i) or ("", 0) for i in (0, 8, 16))
-            n = n & 0xFFFFFFFF if n >> 32 == 48 else n
+        written at `wrote`, if only for its field for the SSE registers."""
+        for at in (wrote, wrote - 4, wrote - 8, wrote - 16):
+            (a, n), (d, simd), (b, stack), (c, saved) = (self.slots.get(at + i) or ("", 0) for i in (0, 4, 8, 16))
+            if a == "number" and n >> 32:  # both fields at once
+                d, n, simd = a, n & 0xFFFFFFFF, n >> 32
             if (a, b, c) != ("number", "stack", "stack") or n % 8 or not 8 <= n <= 48 or stack < 8 or stack % 8:
                 continue
             named = n // 8
@@ -425,5 +506,6 @@ class _Frame:
             if kept and kept[0] == "never":  # a compiler leaves out what nothing reads, not the first
                 continue
             if named == 6 or stack == 8:
-                return named + stack // 8 - 1
+                doubles = simd - 48 if d == "number" else -1
+                return named + stack // 8 - 1, doubles // 16 if doubles in range(0, 129, 16) else None
         return None

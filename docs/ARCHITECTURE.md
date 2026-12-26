@@ -140,6 +140,9 @@ run in slices of 0.25 s (`ctx.slice`): each returns
 That gives a progress line, lets Ctrl-C stop between slices
 (`/cancel_operation`), and never starves another client.
 
+The recovery passes run one a call, and one that decompiles is a generator:
+a step a function, as many as the slice has time for (`recover._run`).
+
 One decompile can't be sliced. Hex-Rays gets what is left of the
 command's time (`set_decompiler_timeout`). In a pass over many functions
 each has 60 s at most (`decomp.EACH`), so one that never settles doesn't

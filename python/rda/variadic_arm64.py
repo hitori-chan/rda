@@ -1,11 +1,12 @@
-"""AArch64's functions with a variable number of arguments, where they are
-built without the SIMD registers (`-mgeneral-regs-only`): a Linux kernel's,
-and firmware's. `variadic.py` says why they are looked for.
+"""AArch64's functions with a variable number of arguments. `variadic.py` says
+why they are looked for.
 
 Such a function keeps the registers of the arguments it doesn't name side by
 side, and fills a `va_list`: where the arguments on the stack are, where
-the registers end, and -8 times how many they are; then 0, for no SIMD
-register is kept. The code is read as it is, four bytes an instruction.
+the general registers end, where the SIMD registers do, -8 times how many
+general ones they are, and -16 times how many SIMD ones: 0 without any, as a
+Linux kernel and firmware are built (`-mgeneral-regs-only`). The code is
+read as it is, four bytes an instruction.
 """
 
 import re
@@ -22,8 +23,8 @@ _LOST = (*range(19), 30)  # by a call
 _MOST = 1200  # instructions looked at of one function
 
 
-def named(f: int, part: int | None) -> int | None:
-    """How many arguments `f` names before its `...`, read in the order of
+def named(f: int, part: int | None) -> tuple[int, int | None] | None:
+    """How many arguments `f` names before its `...` (`variadic.find`), read in the order of
     its code, then in `part`'s from the jump there. None: it has none."""
     it = _Reader({**{i: ("argument", i) for i in range(8)}, _SP: ("stack", 0)}, {})
     if (n := it.chunks(f)) is not None or part is None:
@@ -43,13 +44,19 @@ def is_text(call: int, i: int) -> bool:
     )
 
 
+def keeps_simd(code: bytes) -> bool:
+    """It stores one of `q0` to `q7`, by itself or with the next."""
+    words = (int.from_bytes(code[i : i + 4], "little") for i in range(0, len(code) - 3, 4))
+    return any(w & 0x18 == 0 and (w & 0xFE400000 == 0xAC000000 or w & 0xFFC00000 == 0x3D800000) for w in words)
+
+
 def _signed(v: int, bits: int) -> int:
     return (v ^ 1 << bits - 1) - (1 << bits - 1)
 
 
 class _Reader:
     """What a function keeps in registers and on its stack: ("argument", i),
-    ("stack", where: 0 is `sp` on entry) or ("number", n)."""
+    ("simd", i), ("stack", where: 0 is `sp` on entry) or ("number", n)."""
 
     def __init__(self, regs: dict, slots: dict):
         self.regs, self.slots = regs, slots  # a slot: what, and in how many bytes
@@ -57,14 +64,14 @@ class _Reader:
         self.ahead: dict[int, tuple[dict, dict]] = {}  # where a jump goes → what is kept there
         self.over, self.left = False, _MOST
 
-    def chunks(self, f: int, at: int = 0) -> int | None:
+    def chunks(self, f: int, at: int = 0) -> tuple[int, int | None] | None:
         for start, end in ida.chunks(f):
             start = max(start, at)
             if start < end and (code := ida.read(start, end - start)) and (n := self._read(code, start)) is not None:
                 return n
         return None
 
-    def _read(self, code: bytes, start: int) -> int | None:
+    def _read(self, code: bytes, start: int) -> tuple[int, int | None] | None:
         for i in range(0, len(code) - 3, 4):
             if self.over and start + i in self.ahead:  # the way before it ended: this is reached by a jump
                 self.regs, self.slots = (dict(x) for x in self.ahead[start + i])
@@ -75,7 +82,7 @@ class _Reader:
                 return n
         return None
 
-    def _step(self, w: int, ea: int) -> int | None:
+    def _step(self, w: int, ea: int) -> tuple[int, int | None] | None:
         """What the instruction changes; the arguments named, once a
         `va_list` is whole."""
         self.over = False
@@ -101,10 +108,10 @@ class _Reader:
             size = 4 << (w >> 30) if w >> 26 & 1 else wide
             return self._memory(w, rn, _signed(w >> 15 & 127, 7) * size, [rd, w >> 10 & 31], size, w >> 23 & 3)
         elif w & 0x3B000000 == 0x39000000:  # str, ldr
-            size = 1 << (w >> 30)
+            size = _size(w)
             return self._memory(w, rn, (w >> 10 & 0xFFF) * size, [rd], size, 0)
         elif w & 0x3B200000 == 0x38000000:  # stur, ldur, or with what changes the base
-            return self._memory(w, rn, _signed(w >> 12 & 0x1FF, 9), [rd], 1 << (w >> 30), w >> 10 & 3)
+            return self._memory(w, rn, _signed(w >> 12 & 0x1FF, 9), [rd], _size(w), w >> 10 & 3)
         elif w & 0x3B200C00 == 0x38200800:  # with an index
             if w >> 22 & 3 and not w >> 26 & 1:
                 self._set(rd, None)
@@ -144,11 +151,13 @@ class _Reader:
             return v
         return ("number", v[1] & (1 << 8 * size) - 1) if v[0] == "number" else None
 
-    def _memory(self, w: int, base: int, by: int, regs: list[int], size: int, how: int) -> int | None:
+    def _memory(
+        self, w: int, base: int, by: int, regs: list[int], size: int, how: int
+    ) -> tuple[int, int | None] | None:
         """A load or store. `how`: 1, the base changes after it; 3, before."""
         kind, at = self.regs.get(base, ("", 0))
         at, vector, found = at if how == 1 else at + by, w >> 26 & 1, None
-        load = w >> 22 & (1 if len(regs) == 2 else 3)
+        load = w >> 22 & (1 if len(regs) == 2 or vector else 3)
         if load:
             for k, r in enumerate(regs if not vector else ()):
                 v, bytes_ = self.slots.get(at + k * size, (None, 0)) if kind == "stack" else (None, 0)
@@ -156,7 +165,9 @@ class _Reader:
                     self._set(r, v if bytes_ == size == 8 else None)
         elif kind == "stack":
             for k, r in enumerate(regs):
-                self._store(at + k * size, None if vector else self._value(r, size), size)
+                self._store(
+                    at + k * size, self._value(r, size) if not vector else ("simd", r) if size == 16 else None, size
+                )
             found = next((n for x in self.lists if (n := self._list(x)) is not None), None)
         if how & 1:
             self._set(base, (kind, at + by if how == 1 else at) if kind == "stack" else None)
@@ -168,22 +179,41 @@ class _Reader:
                 del self.slots[x]
         self.slots[at] = v, size
         if v is not None and v[0] == "number":
-            self.lists.add(at - 24)
+            self.lists |= {at - 24, at - 28}
 
-    def _list(self, at: int) -> int | None:
+    def _list(self, at: int) -> tuple[int, int | None] | None:
         """The arguments named by the `va_list` at `at`, if it is whole."""
         (a, _), (b, _), (c, size) = (self.slots.get(at + i, (None, 0)) for i in (0, 8, 24))
         if a != ("stack", 0) or b is None or b[0] != "stack" or c is None or c[0] != "number":
             return None
+        n, simd = c[1] & 0xFFFFFFFF, c[1] >> 32
         if size == 4:  # the SIMD registers' in a store of its own
             d, _ = self.slots.get(at + 28, (None, 0))
-            if d != ("number", 0):
+            if d is None or d[0] != "number":
                 return None
-        elif c[1] >> 32:
+            simd = d[1]
+        names = self._first("argument", b[1], _signed(n, 32), 8)
+        if names is None:
             return None
-        n = _signed(c[1] & 0xFFFFFFFF, 32)
-        if n % 8 or not -56 <= n <= -8:
+        end, doubles = self.slots.get(at + 16, (None, 0))[0], _signed(simd & 0xFFFFFFFF, 32)
+        if doubles == 0:
+            return names, None
+        if end is None:
             return None
-        names = 8 + n // 8
-        kept = (self.slots.get(b[1] - 8 * (8 - i)) == (("argument", i), 8) for i in range(names, 8))
-        return names if all(kept) else None
+        return names, self._first("simd", end[1], doubles, 16) if end[0] == "stack" else None
+
+    def _first(self, kind: str, end: int, n: int, size: int) -> int | None:
+        """The first of the registers kept from `n` bytes before `end` to there,
+        one after another."""
+        if n % size or not -8 * size <= n < 0:
+            return None
+        first = self.slots.get(end + n, (None, 0))[0]
+        if first is None or first[0] != kind:
+            return None
+        kept = (self.slots.get(end + n + i * size) == ((kind, first[1] + i), size) for i in range(-n // size))
+        return first[1] if all(kept) else None
+
+
+def _size(w: int) -> int:
+    """How many bytes a load or a store of one register is of."""
+    return 16 if w >> 26 & 1 and w >> 23 & 1 and not w >> 30 else 1 << (w >> 30)

@@ -262,6 +262,9 @@ functions whose C has more or fewer parameters than the source:
 - **The pass finds** all eleven in 0.2 s, and in glib and libc, 58 and 71:
   none that isn't one, by their names, and each with the number it names,
   or one more where it always reads the next (`g_strconcat`).
+- **libvips 8.19.0** declares 472 in its headers, 49 of which name a `double`:
+  the prototype of each has as many arguments, and as many `double`, but for
+  one that reads none of its variable ones.
 - **What is left** is mostly calls through a pointer without a prototype,
   which take whatever the argument registers hold.
 - **Fewer** are mostly parameters the function doesn't use, or two that

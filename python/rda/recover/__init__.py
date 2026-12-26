@@ -1,7 +1,8 @@
 """The passes `rda open` runs after IDA's analysis (docs/PASSES.md): their
-list, their order, and the command that runs them, one a call. Each is
-idempotent; the database records the version of each it ran, so opening it
-again runs only the ones that are new or changed (`due`).
+list, their order, and the command that runs them, one a call, or a slice of
+one that decompiles. Each is idempotent; the database records the version of
+each it ran, so opening it again runs only the ones that are new or changed
+(`due`).
 
 What a pass does is said where it is: `memory`, `noreturn`, `functions`,
 `unwind`, `uncalled`, `pointers`, `execs` and `dispatch` here; `relocs`,
@@ -12,6 +13,7 @@ import json
 import os
 import time
 import traceback
+import types
 
 import ida_auto
 import ida_funcs
@@ -70,11 +72,12 @@ PASSES = [  # rda's own: name, version, what it does (progress), the pass; the l
     ("unwind", 4, "functions of the unwind table", unwind.run),
     # 2: a thunk with `endbr64` made whole; 3: not where IDA guesses that a call goes
     ("split", 3, "functions IDA ran together", functions.split),
-    ("variadic", 1, "functions with a variable number of arguments", variadic.run),
     ("btf", 1, "a Linux kernel's types", linuxtypes.run),
     # 2: not in a kernelcache's headers and strings; 3: a dyld cache's; 4: read in bulk (the same)
     ("pointers", 4, "pointers", pointers.run),
     ("uncalled", 1, "functions nothing calls", uncalled.run),
+    # 2: `double` before the `...`; AArch64 with SIMD registers; behind `uncalled`
+    ("variadic", 2, "functions with a variable number of arguments", variadic.run),
     ("imports", 1, "other images' addresses", pointers.imports),
     ("slots", 1, "calls through pointer slots", pointers.slots),
     # 2: a return found by its encoding (the same)
@@ -97,10 +100,10 @@ CHANGES = {  # what each of rda's own passes changes of what commands answer (rd
     "prologues": {"functions", "code", "refs", "c"},
     "unwind": {"functions", "code", "refs", "c"},
     "split": {"functions", "code", "refs", "c"},
-    "variadic": {"functions", "c"},
     "btf": {"functions", "types", "refs", "c"},
     "pointers": {"refs", "c"},
     "uncalled": {"functions", "code", "refs", "c"},
+    "variadic": {"functions", "c"},
     "imports": {"refs", "c", "segments"},
     "slots": {"refs", "functions", "c"},
     "rodata": {"c"},
@@ -225,23 +228,23 @@ _AFTER_FIXUPS = ("pointers", "virtual", "types", "calls")
 """The passes that ran on a database's encoded pointers, before `fixups`."""
 
 
-_AFTER_UNCALLED = ("slots", "virtual", "types", "calls")
-
-
-_AFTER_SPLIT = ("variadic", *_AFTER_UNCALLED)
+_AFTER_FUNCTIONS = ("variadic", "slots", "virtual", "types", "calls")
 """The passes that read the functions a `split` made again: a method in
 one IDA ran into another had no function, no prototype, no `this`."""
 
 
 _AGAIN = {
-    "relocs": ("relocations", ("noreturn", "symbols", "unwind", "split", "pointers", *_AFTER_SPLIT)),
-    "linux": ("linux_ways", ("noreturn", "unwind", "split", *_AFTER_SPLIT)),
-    "bss": ("bss_bytes", ("pointers", *_AFTER_SPLIT)),
-    "execs": ("segments_classed", ("noreturn", "symbols", "prologues", "unwind", "split", "pointers", *_AFTER_SPLIT)),
-    "prologues": ("functions_at_prologues", _AFTER_SPLIT),
-    "unwind": ("functions_unwound", _AFTER_SPLIT),
-    "split": ("functions_split", _AFTER_SPLIT),
-    "uncalled": ("functions_uncalled", _AFTER_UNCALLED),
+    "relocs": ("relocations", ("noreturn", "symbols", "unwind", "split", "pointers", *_AFTER_FUNCTIONS)),
+    "linux": ("linux_ways", ("noreturn", "unwind", "split", *_AFTER_FUNCTIONS)),
+    "bss": ("bss_bytes", ("pointers", *_AFTER_FUNCTIONS)),
+    "execs": (
+        "segments_classed",
+        ("noreturn", "symbols", "prologues", "unwind", "split", "pointers", *_AFTER_FUNCTIONS),
+    ),
+    "prologues": ("functions_at_prologues", _AFTER_FUNCTIONS),
+    "unwind": ("functions_unwound", _AFTER_FUNCTIONS),
+    "split": ("functions_split", _AFTER_FUNCTIONS),
+    "uncalled": ("functions_uncalled", _AFTER_FUNCTIONS),
 }
 """What a pass that found something (its stat) makes run again on a database
 that ran the others before: `bss` maps memory words in data may point at,
@@ -287,6 +290,26 @@ def untold() -> list[str]:
         keeper.changed()
         _record(rec)
     return said
+
+
+_going: dict = {}  # a pass that has begun, by name
+
+
+def _run(name: str, run, going: bool) -> dict | None:
+    """What the pass found. One that decompiles is a generator, a step a
+    function: None as its slice is over, and `going` goes on with it."""
+    pass_ = _going.pop(name, None)
+    if pass_ is None or not going:
+        pass_ = run()
+    if not isinstance(pass_, types.GeneratorType):
+        return pass_
+    try:
+        while not ctx.current().over():
+            next(pass_)
+    except StopIteration as e:
+        return e.value
+    _going[name] = pass_
+    return None
 
 
 @command("recover")
@@ -340,7 +363,12 @@ def recover(args: dict) -> dict:
     ida_auto.auto_wait()  # IDA's analysis first (a kernelcache's types its methods late)
     failed = dict(args.get("failed") or {})
     try:
-        stats.update(each[todo[step]][2]())
+        if (found := _run(todo[step], each[todo[step]][2], bool(args.get("going")))) is None:
+            took = {**stats.get("pass_seconds", {})}
+            took[todo[step]] = round(took.get(todo[step], 0) + time.monotonic() - t0, 2)
+            go_on = {"todo": todo, "step": step, "stats": {**stats, "pass_seconds": took}, "failed": failed}
+            return {"continue": {**go_on, "going": True}, "progress": each[todo[step]][1]}
+        stats.update(found)
     except Exception as e:  # noqa: BLE001 - one item a pass can't take is not the database's end
         failed[todo[step]] = _failed(todo[step], each[todo[step]][1], e)
     ida_auto.auto_wait()  # what the pass queued
@@ -350,6 +378,8 @@ def recover(args: dict) -> dict:
         todo = sorted(set(todo) | set(again), key=order.index)
     worker.doing(None)
     took = time.monotonic() - t0
+    if args.get("going"):
+        took += stats.get("pass_seconds", {}).get(todo[step], 0)
     stats["seconds"] = round(stats.get("seconds", 0) + took, 2)
     stats.setdefault("pass_seconds", {})[todo[step]] = round(took, 2)
     if step + 1 < len(todo):

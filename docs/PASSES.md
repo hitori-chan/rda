@@ -25,7 +25,7 @@ flowchart TB
     A[IDA's analysis] --> code
     subgraph code [code and pointers]
         direction LR
-        p0[relocs] --> p0b[linux] --> p1[fixups] --> p1b[bss] --> p1c[execs] --> p2[noreturn] --> p3[symbols] --> p3b[prologues] --> p3c[unwind] --> p4[split] --> p4a[variadic] --> p4b[btf] --> p5[pointers] --> p5b[uncalled] --> p6[imports] --> p6b[slots]
+        p0[relocs] --> p0b[linux] --> p1[fixups] --> p1b[bss] --> p1c[execs] --> p2[noreturn] --> p3[symbols] --> p3b[prologues] --> p3c[unwind] --> p4[split] --> p4b[btf] --> p5[pointers] --> p5b[uncalled] --> p5c[variadic] --> p6[imports] --> p6b[slots]
     end
     code --> c
     subgraph c [C and C++]
@@ -47,10 +47,10 @@ flowchart TB
 | `prologues` | makes a function at each `PACIBSP` in code no function holds, where the instruction before doesn't run into it |
 | [`unwind`](#the-unwind-table) | from the unwind table of an ELF (`.eh_frame`) or a 64-bit Windows program (`.pdata`), and an object file's symbols: marks the callees that never return, ends functions where they end, makes those IDA left out, and gives each part a compiler moved to its own function |
 | [`split`](#functions-run-together) | makes again the functions IDA ran together |
-| [`variadic`](#a-variable-number-of-arguments) | on x86-64 (not Windows) and AArch64, gives the functions with a variable number of arguments a prototype with `...`, so that their callers have no parameters of theirs |
 | [`btf`](#a-kernels-own-types) | gives the functions of the Linux kernel and its modules, and those a module calls of its kernel, the prototypes and types the kernel keeps of itself |
 | `pointers` | makes the aligned words in data that point into a segment offsets, so a vtable slot refers to its method; not in a cache's own tables |
 | [`uncalled`](#functions-nothing-calls) | makes the functions nothing calls: those only a pointer refers to, and those others end with a jump to |
+| [`variadic`](#a-variable-number-of-arguments) | on x86-64 (not Windows) and AArch64, gives the functions with a variable number of arguments a prototype with `...`, so that their callers have no parameters of theirs |
 | `imports` | names the other images' addresses that a thinned kext's GOT cells and vtable slots hold `ext_…`, for `sym copy` |
 | `slots` | gives a call through a pointer slot a reference to the slot's target, and the slot its target's type (`LDR X16, [X17]; BLRAA X16, X17`, a dyld cache's calls of `___chkstk_darwin`: untyped, the stack probe reads as returning a value, which spoils its caller's arguments) |
 | `rodata` | makes a value in read-only data the code writes `volatile`: XNU sets its `SECURITY_READ_ONLY_LATE` variables at boot, and Hex-Rays would take the file's value for a constant and drop code |
@@ -213,14 +213,21 @@ registers it keeps.
 The `variadic` pass (`variadic.py`, `variadic_arm64.py`) reads how many
 arguments a function names in the `va_list` it fills, and gives it a
 prototype with `...`: Hex-Rays' own where that says as many, which has the
-types too. An argument that calls pass a string for is a `const char *`.
-The prototypes Hex-Rays had guessed for the callers, and for theirs, go.
-What a person typed stays.
+types too. An argument that calls pass a string for is a `const char *`. The
+`va_list` says as well how many `double` or `float` are named, or the
+function's C does where a compiler leaves that out; they come after the
+others in the prototype, for no code says how the source mixes them. The
+prototypes Hex-Rays had guessed for the callers, and for theirs, go. What a
+person typed stays.
 
 A decompile of such a function leaves the prototype (`variadic.held`). Some
 read an optional argument straight from its register (`open`'s third):
 their own C has it as a parameter, their callers' the `...`, and `dec` says
-so.
+so. `lvar rename` and `retype` of a parameter that is named keep the `...`;
+of another they can't, and say so.
+
+It runs after `uncalled`, which makes the functions only jumps lead to: IDA
+has such a one as a part of its callers.
 
 Not found: one that names all the registers' arguments on AArch64, since it
 keeps none to count, and those of Windows and Apple's AArch64, whose

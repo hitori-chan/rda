@@ -232,7 +232,7 @@ def dec(args: dict) -> dict:
             continue
         if note := omitted.left_out(cf):
             ctx.note(note)
-        if note := linux.note(f) or variadic.note(f):
+        for note in filter(None, (linux.note(f), variadic.note(f))):
             ctx.note(note)
         if note := inside_note(f):
             ctx.note(note)

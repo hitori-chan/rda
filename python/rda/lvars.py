@@ -11,7 +11,7 @@ import re
 import ida_hexrays
 import ida_typeinf
 
-from . import ctx, err, fmt, names, target
+from . import ctx, err, fmt, names, target, variadic
 from .decomp import changed, decompile
 from .edit import point
 from .ltypes import parse_type
@@ -90,7 +90,17 @@ def _in_prototype(f: int, cf, i: int, name: str | None = None, tif=None) -> None
     ftd = ida_typeinf.func_type_data_t()
     if i not in argidx or not cf.type.get_func_details(ftd) or argidx.index(i) >= ftd.size():
         return
-    a = ftd[argidx.index(i)]
+    at = argidx.index(i)
+    if (theirs := variadic.for_callers(f)) is not None:  # `...`, which its own C doesn't have
+        same = [k for k, a in enumerate(theirs) if a.argloc.compare(ftd[at].argloc) == 0]
+        if same:
+            ftd, at = theirs, same[0]
+        else:
+            ctx.note(
+                f"{names.qualified(f)} takes a variable number of arguments, of which it names {len(theirs)}: with a "
+                f"prototype that names this one too, its callers pass it {ftd.size()}, always"
+            )
+    a = ftd[at]
     if name is not None:
         a.name = name
     if tif is not None:
