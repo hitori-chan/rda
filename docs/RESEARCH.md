@@ -720,6 +720,11 @@ has all of libobjc's data.
 | C++ checks | 15 of 15 (again at 0.33) |
 | virtual calls of 43 methods | 43 equal |
 
+Again on the driver of the base chip (`AGXG15G_1483`, 1.3 MB; rda 0.57,
+gd 0.14, 2026-12-26): gd has 3,055 functions, rda 3,057, 3,055 in both;
+the calls to 143 of 150 functions are equal, the other 7 differ in ways
+the script explains; the virtual calls of 41 methods are all equal.
+
 **A kernelcache** (`tests/qa/kc.py`): 9 of 9 (0.33, 2026-11-18). **A
 dyld cache** (`tests/qa/dsc.py`): 10 of 10.
 

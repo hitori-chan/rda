@@ -128,14 +128,14 @@ def check_xrefs(t, g, r, same, n, report):
         gset = {
             addr(x["from"])
             for x in gx
-            if ("call" in x["kind"] or "jump" in x["kind"]) and gd_function(x) != g[a]["name"]
+            if ("call" in x["kind"] or "jump" in x["kind"]) and "slot" not in x and gd_function(x) != g[a]["name"]
         }
         rx = t.rda("xref", "to", target, "--limit", "0", "--fields", "from,kind,slot,function")
         rset = {
             addr(x["from"])
             for x in rx
             if x["kind"] in ("call", "jump") and "slot" not in x and x.get("function") != r[a]["name"]
-        }  # direct calls: gd's xref to has no virtual ones (check_virtual)
+        }  # direct calls: check_virtual compares those through a slot
         if not gset and not rset:
             continue
         checked += 1
@@ -349,7 +349,7 @@ for a in args:
     ea = int(a, 16)
     s = m.site(ea)
     d = m.name(s) if s is not None else None
-    out[a] = {"site": s is not None, "disc": s.disc if s is not None else None, "method": d.method if d else None, "idiom": idiom(ea), "jump": bool(s and s.jump)}
+    out[a] = {"site": s is not None, "disc": s.disc if s is not None else None, "method": d.method if d else None, "idiom": idiom(ea)}
 out
 """
 
@@ -411,10 +411,6 @@ def check_virtual(t, n, report):
             i = info.get(f, {})
             if f in gd_at and meth is not None and i.get("disc") is not None:
                 w = "gd lists the call unnamed; the discriminator rda reads there names the method"
-            elif f not in gd_at and i.get("idiom"):
-                w = "gd misses a call whose slot's offset is added from a register"
-            elif f not in gd_at and i.get("jump"):
-                w = "gd misses a virtual tail call (a jump through the slot)"
             elif gd_function(t.gd("addr", f"{f:016x}")[0]) is None:
                 w = "the call is in code ghidra left out of a function (gd scans functions only)"
             else:
