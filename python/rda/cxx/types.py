@@ -140,14 +140,14 @@ def made() -> set[str]:
     better)."""
     from .. import recover
 
-    blob = recover._node().getblob(0, "V")
+    blob = recover.node().getblob(0, "V")
     return set(json.loads(blob)) if blob else set()
 
 
 def remember(names_made: set[str]) -> None:
     from .. import recover
 
-    recover._node().setblob(json.dumps(sorted(names_made)).encode(), 0, "V")
+    recover.node().setblob(json.dumps(sorted(names_made)).encode(), 0, "V")
 
 
 def apply(model, vt: Vtable, mine: set[str]) -> str:

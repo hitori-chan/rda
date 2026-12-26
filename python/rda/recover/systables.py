@@ -31,8 +31,8 @@ import ida_name
 import ida_segment
 import ida_xref
 
-from . import ida
-from .search import search
+from .. import ida
+from ..search import search
 
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 _MAX_MIG = 1024  # message IDs a subsystem has, at most

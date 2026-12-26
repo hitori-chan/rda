@@ -855,21 +855,22 @@ python/rda/        the package in IDA
   before frames    what was there before a patch, for patch rm; stack frames, read and made anew
   annot origin     the baseline, rda export; what IDA changed by itself since
   imports          another image's code as this database knows it: stubs, symbols, rda sym copy; a library's own stubs and GOT cells
-  execs            the pass for code in segments IDA classed as data
-  moved            the unwind pass on Windows: moved parts given back to their functions
-  uncalled         the functions nothing calls
   lang             what a language adds: the hooks commands call, the languages
   classes cxx/     C++: vtables, registrations, RTTI, sites, lineage, types; its passes (cxx/passes)
   objc             Objective-C message sends
   golang           Go programs: the go pass, receivers, durations, Go's tables' references
-  recover          the recovery passes: their order, what changed, the short ones
+  recover/         the recovery passes: their list and order (__init__)
+    flow           branches, calls and the linker's stubs, which the others read
+    memory functions unwind uncalled pointers execs   the passes, by what they are of
+    noreturn       the noreturn pass, and what shows that a call never returns
+    moved          the unwind pass on Windows: moved parts given back to their functions
+    dispatch systables   the dispatch pass: IOKit's external methods; a kernel's system calls, traps, MIG routines
   relocs           an object file's relocations and functions
   linux            the Linux kernel: static keys, warnings, traced functions, in the code and the C
   linuxtypes btftypes   its own types (BTF): the btf pass, and the types made in IDA
   variadic variadic_arm64   functions with a variable number of arguments: the variadic pass, and what keeps its prototypes
   kc dsc pyexec    kernelcaches, dyld shared caches, rda py
   builds           what diff prog, diff addr and export --for read of a database: its fingerprint, where an address went
-  dispatch systables   the dispatch pass: IOKit's external methods; a kernel's system calls, traps, MIG routines
   affine regflow demangled ehframe pdata elf btf fold cnames   no IDA imports (tests/py): computed addresses, the pass over a function's blocks that follows them, names, unwind tables (ELF, Windows), object files, BTF, fold rules, names in C text
 plugin/rda_plugin.py   the GUI plugin
 ```

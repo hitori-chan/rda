@@ -6,6 +6,7 @@ jump to (`shared`), which IDA makes a part of one of them."""
 import bisect
 from typing import NamedTuple
 
+import ida_auto
 import ida_bytes
 import ida_frame
 import ida_funcs
@@ -15,7 +16,8 @@ import ida_typeinf
 import ida_ua
 import ida_xref
 
-from . import ida
+from .. import ida
+from . import flow, unwind
 
 _LONGEST = 1 << 14  # bytes a function may have to be read here
 _JUMPS = (ida_xref.fl_JN, ida_xref.fl_JF)
@@ -25,6 +27,41 @@ _NOT_COMPILED = frozenset(
 )
 """x86's one-byte leftovers, which numbers read as and code hardly has: not
 those a driver or an interrupt's handler does (`in`, `cli`, `iret`, …)."""
+
+
+def run() -> dict:
+    """The functions no call says of where they are, made. Not in a cache,
+    whose images' functions are named."""
+    if ida.is_cache() or not (flow.arm64() or ida_idp.ph_get_id() == ida_idp.PLFM_386):
+        return {}
+    from .. import annot, funcs
+
+    records = Records([(r.ea, r.end) for r in unwind.records()])
+    parts = shared(flow.arm64_branches() if flow.arm64() else flow.x86_branches(), records)
+    parts = [(ea, end) for ea, end in parts if ida.func_start(ea) not in annot.functions()[0]]
+    for ea, _ in parts:
+        c = ida_funcs.get_fchunk(ea)
+        if c.start_ea != ea:  # right behind one that jumps to it
+            f = ida.func_start(ea)
+            ida_funcs.set_func_end(c.start_ea, before(c.start_ea, ea))
+            ida_funcs.reanalyze_function_ea(f)
+    refused = funcs.make([ea for ea, _ in parts])
+    ida_auto.auto_wait()
+    made = [ea for ea, _ in parts if ea not in refused]
+    alone = True
+    for _ in range(16):  # one may end with a jump to another, no function yet
+        found, waits = pointed(flow.code_sections(), records, alone)
+        found = [(ea, end) for ea, end in found if not annot.removed(ea)]
+        for ea, end in found:
+            if not all(ida_bytes.is_code(ida_bytes.get_flags(h)) for h in ida.heads(ea, end)):
+                ida_bytes.del_items(ea, ida_bytes.DELIT_SIMPLE, end - ea)
+        refused = funcs.make([ea for ea, _ in found])
+        ida_auto.auto_wait()
+        made += (new := [ea for ea, _ in found if ea not in refused])
+        if not new and not (alone and waits):
+            break
+        alone = alone and bool(new)
+    return {"functions_uncalled": len(made)}
 
 
 class Records:

@@ -38,7 +38,7 @@ import ida_typeinf
 import ida_ua
 import ida_xref
 
-from . import fmt, ida, names
+from .. import fmt, ida, names
 
 ENTRY = 0x28  # sizeof(IOExternalMethodDispatch2022)
 LEGACY = 0x18  # sizeof(IOExternalMethodDispatch)
@@ -196,7 +196,7 @@ def _handler(ea: int) -> int | None:
         return f if f == ea else None
     if not ida_bytes.is_code(ida_bytes.get_flags(ea)):
         ida_ua.create_insn(ea)
-    from . import annot
+    from .. import annot
 
     return ea if not annot.removed(ea) and ida_funcs.add_func(ea) else None
 
@@ -258,7 +258,7 @@ def _legacy_calls() -> dict[int, set[int]]:
     taking an `IOExternalMethodDispatch`) a dispatch, with their calls:
     virtual ones whose discriminator or vtable names it, and calls of a
     function or an import of that name."""
-    from . import cxx
+    from .. import cxx
 
     out: dict[int, set[int]] = {}
 

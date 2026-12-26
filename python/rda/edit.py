@@ -409,14 +409,14 @@ def loader_comments(record: bool = False) -> int | set:
     crc32 of the text): recorded once (`record`), else read back."""
     import json
 
-    from .recover import _node
+    from .recover import node
 
-    blob = _node().getblob(0, "C")
+    blob = node().getblob(0, "C")
     if record:  # once: later the comments are the user's
         if blob is not None:
             return len(json.loads(blob))
         found = [[h, k, origin.crc(c)] for h, k, c in item_comments()]
-        _node().setblob(json.dumps(found).encode(), 0, "C")
+        node().setblob(json.dumps(found).encode(), 0, "C")
         return len(found)
     try:
         return {tuple(x) for x in json.loads(blob)} if blob else set()

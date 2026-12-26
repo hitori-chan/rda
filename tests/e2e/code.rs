@@ -170,7 +170,7 @@ fn an_import_keeps_its_mark() {
     e.ok("open ends");
     let pass = "import ida_funcs, ida_name; a = ida_name.get_name_ea(0xffffffffffffffff, 'abort')\n\
                 was = rda.ida.is_noret(a); ida_funcs.set_func_flag(a, ida_funcs.FUNC_NORET, False)\n\
-                had = rda.ida.is_noret(a); rda.recover.pass_noreturn()\n[was, had, rda.ida.is_noret(a)]";
+                had = rda.ida.is_noret(a); rda.recover.noreturn.run()\n[was, had, rda.ida.is_noret(a)]";
     assert_eq!(e.ok(&["py", pass]).trim(), "[true,false,true]");
 }
 
@@ -183,12 +183,12 @@ fn a_librarys_function_keeps_its_mark() {
     let pass = "f = ida_name.get_name_ea(0xffffffffffffffff, 'add'); N = ida_funcs.FUNC_NORET; out = []\n\
                 for name, lib, was in (('add', False, True), ('leaves', True, True), ('_exit', True, True), ('_exit', True, False)):\n    \
                     ida_name.set_name(f, name); ida_funcs.set_func_flag(f, ida_funcs.FUNC_LIB, lib); ida_funcs.set_func_flag(f, N, was)\n    \
-                    rda.recover.pass_noreturn(); out.append(rda.ida.is_noret(f))\nout";
+                    rda.recover.noreturn.run(); out.append(rda.ida.is_noret(f))\nout";
     assert_eq!(e.ok(&["py", pass]).trim(), "[false,false,true,true]");
     // whatever a person calls it since
     let renamed = "A = rda.annot; f = ida_name.get_name_ea(0xffffffffffffffff, '_exit'); b = A.baseline()\n\
                    b['names'][f'{f:x}'] = A.crc('_exit'); A._save(b); ida_name.set_name(f, 'leaves')\n\
-                   rda.recover.pass_noreturn(); rda.ida.is_noret(f)";
+                   rda.recover.noreturn.run(); rda.ida.is_noret(f)";
     assert_eq!(e.ok(&["py", renamed]).trim(), "true");
 }
 
@@ -224,9 +224,8 @@ fn a_windows_programs_functions() {
     assert_eq!(e.ok(&["-d", "table", "py", marks]).trim(), "[false,false]");
     // `corner` reads as code, and follows some; a string is one from the middle too
     let at = "at = ida_bytes.get_qword(ida_name.get_name_ea(0xffffffffffffffff, 'corners'))";
-    let of = "import importlib; U = importlib.import_module(rda.recover.__name__.rsplit('.', 1)[0] + '.uncalled')";
     let kept = format!(
-        "{at}; {of}; ida_bytes.create_strlit(at, 8, 0); [rda.ida.func_start(at), U._meant(at + 4, at + 7), ida_bytes.del_items(at, 0, 8)]"
+        "{at}; ida_bytes.create_strlit(at, 8, 0); [rda.ida.func_start(at), rda.recover.uncalled._meant(at + 4, at + 7), ida_bytes.del_items(at, 0, 8)]"
     );
     assert_eq!(
         e.ok(&["-d", "table", "py", &kept]).trim(),
@@ -457,7 +456,7 @@ fn a_guessed_call_cuts_no_function() {
     e.ok("open hello");
     let inside = "import ida_xref, ida_name; I = rda.ida; mul, compute = (ida_name.get_name_ea(I.BADADDR, n) for n in ('mul', 'compute'))\n\
                   call = next(x.frm for x in I.refs_to(mul) if x.type == ida_xref.fl_CN); at = list(I.heads(mul, mul + 19))[2]\n\
-                  ida_xref.add_cref(call, at, ida_xref.fl_CN | ida_xref.XREF_USER); n = rda.recover.pass_split()['functions_split']\n\
+                  ida_xref.add_cref(call, at, ida_xref.fl_CN | ida_xref.XREF_USER); n = rda.recover.functions.split()['functions_split']\n\
                   [any(x.frm == call for x in I.refs_to(at)), n, I.func_start(at) == mul]";
     assert_eq!(e.ok(&["py", inside]).trim(), "[true,0,true]");
 }
@@ -470,7 +469,7 @@ fn split_on_powerpc() {
     e.ok("open joined_ppc.o");
     let joined = "import ida_funcs, ida_auto, ida_name; I = rda.ida; first, second = (ida_name.get_name_ea(I.BADADDR, n) for n in ('first', 'second'))\n\
                   end = I.func_end(second); ida_funcs.del_func(second); ida_funcs.set_func_end(first, end); ida_auto.auto_wait()\n\
-                  [I.func_start(second) == first, rda.recover.pass_split()['functions_split'], I.func_start(second) == second]";
+                  [I.func_start(second) == first, rda.recover.functions.split()['functions_split'], I.func_start(second) == second]";
     assert_eq!(e.ok(&["py", joined]).trim(), "[true,1,true]");
 }
 

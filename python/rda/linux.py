@@ -94,7 +94,7 @@ class _Ways(NamedTuple):
 
 
 def run() -> dict:
-    from . import recover
+    from .recover import noreturn
 
     if ida_ida.inf_get_filetype() != ida_ida.f_ELF:
         return {}
@@ -134,7 +134,7 @@ def run() -> dict:
     node.setblob(json.dumps(kept).encode(), 0, _BLOB)
     _known.clear()
     ida_auto.auto_wait()
-    recover.callers_go_on({f for f in map(ida.func_start, [*on, *thunks]) if f is not None})
+    noreturn.callers_go_on({f for f in map(ida.func_start, [*on, *thunks]) if f is not None})
     _return_thunk()
     ida_auto.auto_wait()
     variadic.record("warnings", _tell(calls))
@@ -208,7 +208,7 @@ def _named_as(name: str, *others: str) -> int | None:
 def _return_thunk() -> None:
     """Gives `__x86_return_thunk` its name again, where IDA gave it to a jump
     there: that is no function, but the end of one."""
-    from . import recover
+    from .recover import noreturn
 
     name = "__x86_return_thunk"
     jump, thunk = (ida_name.get_name_ea(ida.BADADDR, n) for n in (name, f"__imp_{name}"))
@@ -224,7 +224,7 @@ def _return_thunk() -> None:
         ida_funcs.del_func(jump)  # as long as it is one, IDA gives it the name
         ida_name.set_name(jump, "", ida_name.SN_NOWARN)
         ida_name.set_name(thunk, name, ida_name.SN_NOWARN)
-        recover.lengthen(ida_bytes.prev_head(jump, 0))
+        noreturn.lengthen(ida_bytes.prev_head(jump, 0))
 
 
 def _table(name: str) -> tuple[int, int] | None:
@@ -425,7 +425,7 @@ def _give(k: Key) -> bool:
 
 def _goes_on(trap: int) -> bool:
     """The code goes on after `trap`: IDA ends it there on x86."""
-    from . import recover
+    from .recover import noreturn
 
     if not _decoded(trap):
         return False
@@ -438,7 +438,7 @@ def _goes_on(trap: int) -> bool:
     if _named(after) or not _decoded(after):
         return False
     _leads(trap, after)
-    recover.lengthen(trap)  # now: IDA's analysis makes a lone `ret` a function again
+    noreturn.lengthen(trap)  # now: IDA's analysis makes a lone `ret` a function again
     return True
 
 

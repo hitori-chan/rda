@@ -62,8 +62,9 @@ flowchart TB
 
 ## How they run
 
-`recover.py` lists the passes. Each is idempotent, and versioned in the
-netnode `$ rda`, so an upgraded rda runs only those that changed.
+`recover/` holds the passes, and its `__init__.py` lists them. Each is
+idempotent, and versioned in the netnode `$ rda`, so an upgraded rda runs
+only those that changed.
 
 - **One that finds something makes others run again**
   (`recover._AGAIN`): functions `split` made again change what `slots`

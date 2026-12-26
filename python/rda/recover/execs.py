@@ -29,8 +29,8 @@ import ida_name
 import ida_segment
 import ida_ua
 
-from . import funcs, ida
-from .search import search
+from .. import funcs, ida
+from ..search import search
 
 _MOST = 512  # instructions `_runs` follows
 _EXEC = 4  # VM_PROT_EXECUTE

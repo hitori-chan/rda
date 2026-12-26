@@ -14,7 +14,7 @@ import ida_bytes
 import ida_funcs
 import ida_xref
 
-from . import annot, ida
+from .. import annot, ida
 
 VENEER = 12  # bytes
 
