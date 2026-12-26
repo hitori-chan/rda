@@ -68,20 +68,19 @@ IDA's GUI.
 
 rda needs Linux and IDA Pro 9.5 with the Hex-Rays decompiler
 ([Requirements](docs/INSTALL.md#requirements)). [Set up
-idalib](docs/INSTALL.md#set-up-idalib), IDA as a library, first. The
-binary of the [latest
-release](https://github.com/hitori-chan/rda/releases/latest) is for
-x86-64:
+idalib](docs/INSTALL.md#set-up-idalib), IDA as a library, first. Then
+build it with [Rust](https://rustup.rs):
 
 ```sh
 uv tool install ida-nexus==0.15.0   # starts and finds the IDA processes
-mkdir -p ~/.local/bin
-curl -fL https://github.com/hitori-chan/rda/releases/latest/download/rda-x86_64-unknown-linux-musl.tar.gz |
-  tar -xz -C ~/.local/bin --strip-components=1 rda/rda
+git clone https://github.com/hitori-chan/rda && cd rda
+cargo install --path . --locked
 rda doctor                          # checks the setup
 ```
 
-Or [build it](docs/INSTALL.md#build-it) with Rust.
+No Rust? Each [release](https://github.com/hitori-chan/rda/releases) has a
+[pre-built binary](docs/INSTALL.md#pre-built-binary) for x86-64, which runs
+on any distribution.
 
 ## Quick start
 
