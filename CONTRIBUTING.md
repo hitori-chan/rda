@@ -42,10 +42,19 @@ $RDA close                      # stops its IDA process
 ## Test
 
 ```sh
-cargo test                       # everything, a few minutes
-cargo test --test e2e store::    # one subject
 ./scripts/dev.sh check           # all that needs no IDA: formats, lints, unit, file and docs tests
+cargo test --test e2e store::    # one subject
+cargo test                       # everything, about six minutes
 ```
+
+While you work, run the check and the subjects your change touches. Run
+everything once, when nothing more is to change: before a push, and
+before a release after its review, with [retruth](#retruth).
+
+IDA waits for the disk at each save, so the e2e tests take half the time
+with their directories in memory. Where `/tmp` isn't, set
+`TMPDIR=/dev/shm`. Each test at work needs some 300 MB;
+`-- --test-threads N` runs fewer at once.
 
 | Suite | Where | Runs against |
 |---|---|---|
@@ -79,8 +88,8 @@ own. A fixture's source says how it was built. One file per subject:
 with [gd](README.md#also-try): small C, C++ and Rust programs for 12
 targets, for three of them as object files too, and questions about them
 whose answers come from the compiler, not from either tool. rda's known
-gaps are listed in it. Run it before a release:
-`RDA=/path/to/rda python -m retruth run rda`, in its folder.
+gaps are listed in it. Run it before a release, in its folder, two
+minutes: `RDA=/path/to/rda python -m retruth run rda`.
 
 ### QA on real binaries
 
