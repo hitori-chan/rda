@@ -49,7 +49,7 @@ flowchart TB
 | [`split`](#functions-run-together) | makes again the functions IDA ran together |
 | [`btf`](#a-kernels-own-types) | gives the functions of the Linux kernel and its modules, and those a module calls of its kernel, the prototypes and types the kernel keeps of itself |
 | `pointers` | makes the aligned words in data that point into a segment offsets, so a vtable slot refers to its method; not in a cache's own tables |
-| [`uncalled`](#functions-nothing-calls) | makes the functions nothing calls: those only a pointer refers to, and those others end with a jump to |
+| [`uncalled`](#functions-nothing-calls) | makes the functions nothing calls: those only a pointer refers to, those others end with a jump to, and those nothing refers to |
 | [`variadic`](#a-variable-number-of-arguments) | on x86-64 (not Windows) and AArch64, gives the functions with a variable number of arguments a prototype with `...`, so that their callers have no parameters of theirs |
 | `imports` | names the other images' addresses that a thinned kext's GOT cells and vtable slots hold `ext_…`, for `sym copy` |
 | `slots` | gives a call through a pointer slot a reference to the slot's target, and the slot its target's type (`LDR X16, [X17]; BLRAA X16, X17`, a dyld cache's calls of `___chkstk_darwin`: untyped, the stack probe reads as returning a value, which spoils its caller's arguments) |
@@ -308,12 +308,11 @@ symbols have it for those the table lacks.
 
 ## Functions nothing calls
 
-For `uncalled`, what a pointer refers to is a function when no function
-or unwind record holds it, nothing runs or jumps into it, and it reads
-as one: every instruction decodes, no jump leaves it but to a function's
-start, and filler or another target follows its end. The pass runs on
-AArch64 and x86, and not in a cache's database, whose functions have
-names.
+For `uncalled`, on x86 and AArch64, what a pointer refers to is a function
+when no function or unwind record holds it, nothing runs or jumps into it,
+and it reads as one: every instruction decodes, no jump leaves it but to a
+function's start, and filler or another target follows its end. The pass
+doesn't run in a cache's database, whose functions have names.
 
 - **Where it looks**: only sections of code alone (a Mach-O's `__const`
   is executable too), and nothing that is read or written as data, or
@@ -330,6 +329,35 @@ names.
 - **A part of one function that two or more jump to**, each with its
   frame gone, is a function when nothing else leads into it or out of
   it.
+
+What nothing refers to is found by where it lies, on x86, ARM, MIPS,
+PowerPC and RISC-V: the code between two functions is read from its start,
+one whole function behind another ([how
+many](RESEARCH.md#functions-nothing-refers-to)). IDA leaves many of them
+out of a program without an unwind table. It looks in the same sections, so
+not in a raw image, where data may be anywhere.
+
+- **It ends** where nothing goes on, past what its own jumps lead to. A
+  jump ahead that always goes counts as a call of the next function,
+  unless the code there jumps back: a loop entered at its condition, or a
+  part set behind the rest.
+- **It is a part of another**, and stays code, when a jump leads into it
+  or it jumps into another's middle, when it is right behind a call, or
+  when it first gives stack back.
+- **In doubt it is none**: padding behind a call may end a function, or
+  align the loop that comes next. The end of one that IDA made a function,
+  which nothing refers to, goes back to it, but not one a person made or
+  named.
+- **Data reads as code by chance**, so the last function before something
+  that doesn't read is left out too, and so is what doesn't start where
+  9 in 10 of the program's functions do (at a multiple of 16, say), but
+  for one right behind another that starts with a frame.
+- **A hash of its type** before a function (Clang's kCFI) is no part of
+  it. On AArch64 it may be any instruction, and such a program is left
+  alone.
+- **Behind a `switch`** whose table IDA doesn't have come its cases, and
+  nothing there is read. Once a function has one, IDA finds the table, and
+  the pass goes on behind it.
 
 ## Functions run together
 

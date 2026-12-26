@@ -255,6 +255,17 @@ later stages drop loads nothing uses. In it:
 - **Functions run together**: a branch to code that isn't a function yet
   makes it the function's own, and the code between too. `add_func` of
   the higher one first keeps the branch a tail call (`funcs.make`).
+- **Code nothing refers to** often stays without a function, or bytes, in a
+  program without an unwind table (the [`uncalled`
+  pass](PASSES.md#functions-nothing-calls)). `add_func` refuses some with a
+  `syscall` in it unless given the end. On PowerPC IDA puts the zeros
+  behind a function and the next one's first instructions in one array,
+  even once that is a function, which is then gone.
+- **Whether code goes on** from an instruction, `CF_STOP` says of x86's and
+  RISC-V's alone. ARM's condition is in `insn.segpref`, 14 for none, and a
+  Thumb `IT`'s only on instructions IDA made; PowerPC's `blr` is a `b`
+  that `is_ret_insn` is true of. `is_indirect_jump_insn` is true of
+  ARM64's `TBNZ` and MIPS's `jr $ra` too.
 - **`__TEXT` is executable**, its strings too, and an object file's
   every segment is `rwx`. Whether a pointer is to code is its target's
   flags, not the segment's.

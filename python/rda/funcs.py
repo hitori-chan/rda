@@ -184,7 +184,7 @@ def make(eas: list[int], end: int | None = None) -> list[int]:
             owners.append(owner)
         if ida.func_start(ea) == ea:
             continue
-        if not ida_funcs.add_func(ea, ida.BADADDR if end is None else end):
+        if not ida_funcs.add_func(ea, to := ida.BADADDR if end is None else end) and not _uncovered(ea, to):
             refused.append(ea)
             continue
         if end is None:
@@ -192,6 +192,27 @@ def make(eas: list[int], end: int | None = None) -> list[int]:
         for owner in owners:
             ida_funcs.reanalyze_function_ea(owner)
     return refused
+
+
+def _uncovered(ea: int, end: int) -> bool:
+    """The function at `ea` made, to `end`, where IDA took the zeros before
+    it and its first instructions for one array, as it does on PowerPC; not
+    where something refers to the rest of that, or a person said it is some."""
+    import ida_bytes
+
+    from .recover import gaps
+
+    head = ida_bytes.get_item_head(ea)
+    fl, to = ida_bytes.get_flags(head), ida_bytes.get_item_end(head)
+    if head == ea or not ida_bytes.is_data(fl) or any(ida.read(head, ea - head) or b"\1") or gaps.meant(head, ea):
+        return False
+    if any(at != ea and next(ida.refs_to(at, ida_xref.XREF_NOFLOW), None) for at in range(head, to)):
+        return False
+    ida_bytes.del_items(head, ida_bytes.DELIT_SIMPLE)
+    if ida_funcs.add_func(ea, end):
+        return True
+    ida_bytes.create_data(head, fl & (ida_bytes.DT_TYPE | ida_bytes.MS_CLS), to - head, ida.BADADDR)
+    return False
 
 
 def _whole(f: int) -> None:

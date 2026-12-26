@@ -295,6 +295,42 @@ passes](PASSES.md#recovery-passes):
 - **Time**: on ARM64 the `unwind` pass takes some 9 s of a first open of
   96; on the others both passes take under 3 s.
 
+### Functions nothing refers to
+
+SQLite, zlib and Zstandard's decoder in one static program (musl, no
+unwind table, 2,585 to 2,704 functions), built for each processor with
+every function kept and then stripped, against the symbols of the
+unstripped one (2026-12-27). "Before" is rda 0.59, whose [`uncalled`
+pass](PASSES.md#functions-nothing-calls) looks only where a pointer or a
+jump leads:
+
+| | missing before | missing with | none, before | none, with | time |
+|---|---|---|---|---|---|
+| x86-64 | 988 | 17 | 7 | 6 | 4 s |
+| x86 | 956 | 17 | 12 | 2 | 5 s |
+| AArch64 | 59 | 31 | 8 | 8 | 0.5 s |
+| Arm | 30 | 4 | 25 | 25 | 0.2 s |
+| Thumb | 78 | 1 | 2 | 1 | 0.6 s |
+| MIPS | 213 | 3 | 22 | 21 | 3 s |
+| MIPS64 (LE) | 273 | 4 | 40 | 40 | 4 s |
+| PowerPC | 19 | 16 | 1 | 1 | 2 s |
+| PowerPC64 (LE) | 682 | 183 | 1,344 | 1,344 | 6 s |
+| RISC-V 64 | 164 | 39 | 30 | 24 | 0.6 s |
+| x86-64, with an unwind table | 2 | 1 | 0 | 0 | 0.5 s |
+
+- **"None"** are functions the database has and the program hasn't. IDA
+  makes them: a `switch`'s cases, whose table it doesn't find, and on
+  PowerPC64 a second function at each one's local entry, 8 bytes in.
+- **What is still missing** is mostly inside another function that ends
+  with a jump to it, as IDA made it.
+- **`python314.dll`** (x86, as [above](#windows-programs)): five more of
+  the PDB's functions, and none that isn't one.
+- **A Go program** for PowerPC64 (LE), stripped: 2,317 of its 2,625
+  functions before, 2,618 with, and none that isn't one. IDA had put the
+  first instructions of most in an array with the zeros before them.
+- **libcrypto 3**, 12,230 functions that its unwind table describes: the
+  pass adds none, in 1.7 s.
+
 ### Object files
 
 An object file has relocations no linker has resolved. The same C

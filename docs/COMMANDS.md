@@ -59,7 +59,7 @@ rda open [FILE | ALIAS] [--kext BUNDLE... | --image IMAGE... | --arch ARCH] [--p
 | `functions_added` | the functions the passes found |
 | `functions_unwound` | the functions the unwind table names that IDA had left out or run into another |
 | `parts_moved` | the parts of functions, elsewhere in the program, that IDA had given to another function (Windows) |
-| `functions_uncalled` | the functions made that nothing calls: only a pointer refers to them, or others end with a jump to them |
+| `functions_uncalled` | the functions made that nothing calls: only a pointer refers to them, others end with a jump to them, or nothing refers to them |
 | `noreturn_unwound` | the callees that table shows never return |
 | `functions_split` | the functions IDA ran into others that the passes made again |
 | `virtual_calls`, `virtual_named` | the virtual calls, and those whose method rda named |

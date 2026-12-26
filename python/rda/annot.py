@@ -320,6 +320,13 @@ def unsure(f: int) -> bool:
     return f in _theirs["unsure"]
 
 
+def had_a_person() -> bool:
+    """A person may have worked in the database before the passes that run
+    now: it isn't one that rda makes just now."""
+    functions()
+    return _theirs["any"]
+
+
 def functions() -> tuple[set[int], set[int]]:
     """The functions a person had, before the passes that run now: those
     they made or gave their bounds, and those they gave a name, a prototype

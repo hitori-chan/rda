@@ -192,25 +192,6 @@ fn a_librarys_function_keeps_its_mark() {
     assert_eq!(e.ok(&["py", renamed]).trim(), "true");
 }
 
-/// Two functions end with a jump to either of two more, and those lie right
-/// behind the first: IDA has all of it as one.
-#[test]
-fn two_shared_tails() {
-    let e = Env::new(&["tails"]);
-    e.ok("open tails");
-    assert_eq!(
-        col(&e.rows("fn ls"), "address size"),
-        [
-            "00201200 11",
-            "00201210 4",
-            "00201220 19",
-            "00201233 4",
-            "00201237 4",
-            "00201300 27"
-        ]
-    );
-}
-
 /// Where functions end, which the unwind table says and IDA doesn't know: at
 /// a call of an import that never returns (not one with a trap after it, nor
 /// one that returns to other code, or by its library's declaration), at
@@ -244,7 +225,7 @@ fn a_windows_programs_functions() {
     // `corner` reads as code, and follows some; a string is one from the middle too
     let at = "at = ida_bytes.get_qword(ida_name.get_name_ea(0xffffffffffffffff, 'corners'))";
     let kept = format!(
-        "{at}; ida_bytes.create_strlit(at, 8, 0); [rda.ida.func_start(at), rda.recover.uncalled._meant(at + 4, at + 7), ida_bytes.del_items(at, 0, 8)]"
+        "{at}; ida_bytes.create_strlit(at, 8, 0); [rda.ida.func_start(at), rda.recover.gaps.meant(at + 4, at + 7), ida_bytes.del_items(at, 0, 8)]"
     );
     assert_eq!(
         e.ok(&["-d", "table", "py", &kept]).trim(),
@@ -561,6 +542,201 @@ fn an_interpreters_labels_are_no_functions() {
             "00201280 97"
         ]
     );
+}
+
+/// Two functions end with a jump to either of two more, and those lie right
+/// behind the first: IDA has all of it as one.
+#[test]
+fn two_shared_tails() {
+    let e = Env::new(&["tails"]);
+    e.ok("open tails");
+    assert_eq!(
+        col(&e.rows("fn ls"), "address size"),
+        [
+            "00201200 11",
+            "00201210 4",
+            "00201220 19",
+            "00201233 4",
+            "00201237 4",
+            "00201300 27"
+        ]
+    );
+}
+
+/// Nothing says where these are: no call, no pointer, no unwind table, no
+/// symbol. IDA leaves some of them out, on x86-64 seven of twelve.
+#[test]
+fn functions_nothing_refers_to() {
+    // `used`, `stop`, `leaf`, `framed`, `looped`, `early`, `tail`, `checked`,
+    // `never`, `pick`, `last` and the entry: where each is, and its size
+    let programs = [
+        (
+            "unreferenced_mips",
+            [
+                (0x20170, 56),
+                (0x201a8, 28),
+                (0x201c4, 48),
+                (0x201f4, 76),
+                (0x20240, 92),
+                (0x2029c, 100),
+                (0x20300, 44),
+                (0x2032c, 64),
+                (0x2036c, 36),
+                (0x20390, 228),
+                (0x20474, 48),
+                (0x204a4, 36),
+            ],
+        ),
+        (
+            "unreferenced_thumb",
+            [
+                (0x2015c, 22),
+                (0x20172, 16),
+                (0x20182, 12),
+                (0x2018e, 22),
+                (0x201a4, 44),
+                (0x201d0, 46),
+                (0x201fe, 14),
+                (0x2020c, 22),
+                (0x20222, 16),
+                (0x20234, 128),
+                (0x202b4, 18),
+                (0x202c6, 22),
+            ],
+        ),
+        (
+            "unreferenced_riscv64",
+            [
+                (0x10011ac, 32),
+                (0x10011cc, 18),
+                (0x10011de, 26),
+                (0x10011f8, 52),
+                (0x100122c, 52),
+                (0x1001260, 68),
+                (0x10012a4, 24),
+                (0x10012bc, 38),
+                (0x10012e2, 30),
+                (0x1001300, 170),
+                (0x10013aa, 26),
+                (0x10013c4, 32),
+            ],
+        ),
+        (
+            "unreferenced_x86_64",
+            [
+                (0x1001190, 15),
+                (0x10011a0, 24),
+                (0x10011c0, 11),
+                (0x10011d0, 35),
+                (0x1001200, 150),
+                (0x10012a0, 53),
+                (0x10012e0, 13),
+                (0x10012f0, 23),
+                (0x1001310, 20),
+                (0x1001330, 128),
+                (0x10013b0, 14),
+                (0x10013c0, 22),
+            ],
+        ),
+    ];
+    let e = Env::new(&programs.map(|(name, _)| name));
+    for (name, functions) in programs {
+        e.ok(&format!("open {name}"));
+        let expected = functions.map(|(at, size)| format!("{at:08x} {size}"));
+        let found = col(&e.rows(&format!("-d {name} fn ls")), "address size");
+        assert_eq!(found, expected, "{name}");
+    }
+}
+
+/// PowerPC: once a function is made, IDA lays an array over the zeros behind
+/// it and the first instructions of the next, which is one all the same.
+#[test]
+fn code_under_an_array() {
+    let e = Env::new(&["covered"]);
+    e.ok("open covered");
+    assert_eq!(
+        col(&e.rows("fn ls"), "address size"),
+        [
+            "10010160 8",
+            "10010180 16",
+            "100101a0 24",
+            "100101c0 28",
+            "100101e0 20",
+            "10010200 28",
+            "10010220 12",
+            "10010240 36"
+        ]
+    );
+}
+
+/// What lies between functions and is no function, nor is said to be one:
+/// numbers that read as code at first, the cases of a `switch` IDA has no
+/// table of, the rest of a function behind a call that may return, a part
+/// that goes back into the function before it, an interpreter's labels, one
+/// that jumps to another too, and what may be two functions, or one with a
+/// loop. One that IDA has the end of alone is whole, and one with a hash
+/// before it starts behind that.
+#[test]
+fn what_lies_between_functions() {
+    let e = Env::new(&["unreferenced_none"]);
+    e.ok("open unreferenced_none --no-recover");
+    // IDA makes functions of some of it itself, and here it has the table
+    let found = "R = rda.recover; made = (0x201140, 0x201160, 0x201180, 0x2011c0, 0x2011d0)\n\
+                 for f in list(rda.ida.functions()):\n    \
+                     if f not in made: ida_funcs.del_func(f)\n\
+                 for at, _ in rda.ida.chunks(0x201180)[1:]: ida_funcs.remove_func_tail_ea(0x201180, at)\n\
+                 ida_nalt.del_switch_info(0x201190)\n\
+                 for x in list(rda.ida.refs_from(0x201190)): ida_xref.del_cref(0x201190, x.to, False)\n\
+                 none = [hex(at) for at in (0x201170, 0x2011a0, 0x2011b0, 0x2011d9) if rda.ida.func_start(at) is None]\n\
+                 ida_funcs.add_func(0x201225)\n\
+                 spans = [(s.start_ea, s.end_ea) for s in R.flow.code_sections()]\n\
+                 found = R.unreferenced.find(spans, R.gaps.Records([]))\n\
+                 [none, [(hex(f), hex(r.end)) for f, r in found.items()], hex(found[0x201220].part)]";
+    assert_eq!(
+        e.ok(&["py", found]).trim(),
+        "[[\"0x201170\",\"0x2011a0\",\"0x2011b0\",\"0x2011d9\"],\
+         [[\"0x2011f0\",\"0x2011fc\"],[\"0x201200\",\"0x201217\"],[\"0x201220\",\"0x201225\"],\
+         [\"0x201270\",\"0x201274\"],[\"0x2012a0\",\"0x2012a1\"]],\"0x201225\"]"
+    );
+}
+
+/// A function that a person made of the end of one, before the pass was
+/// there: it stays theirs, with what they said of it.
+#[test]
+fn the_end_a_person_made_a_function() {
+    let e = Env::new(&["unreferenced_none"]);
+    let early = || {
+        let rows = e.rows("fn ls -f 'address >= 0x201220 and address < 0x201231'");
+        col(&rows, "address name")
+    };
+    e.ok("open unreferenced_none --no-recover");
+    e.ok(&["py", "ida_funcs.del_func(0x201225)"]);
+    e.ok("fn create 0x201225");
+    e.ok(&["type", "apply", "0x201225", "int rest(int a, char *b)"]);
+    let theirs = early();
+    e.ok("open unreferenced_none --recover");
+    assert_eq!(early(), theirs);
+    has(&e.ok("dec 0x201225"), &["char *b"]);
+}
+
+/// Numbers that ARM64 reads as instructions, and the instruction behind a
+/// return that SPARC, which rda doesn't read, runs before it.
+#[test]
+fn what_reads_as_code() {
+    let e = Env::new(&["udf", "sparc"]);
+    for (program, functions) in [
+        ("udf", vec!["00210120 8", "00210130 12", "00210170 8"]),
+        (
+            "sparc",
+            vec!["00200120 24", "00200138 8", "00200140 20", "00200154 8"],
+        ),
+    ] {
+        e.ok(&["open", program]);
+        assert_eq!(
+            col(&e.rows(&["-d", program, "fn", "ls"]), "address size"),
+            functions
+        );
+    }
 }
 
 #[test]

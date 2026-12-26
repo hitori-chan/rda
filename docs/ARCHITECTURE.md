@@ -873,6 +873,8 @@ python/rda/        the package in IDA
   recover/         the recovery passes: their list and order (__init__)
     flow           branches, calls and the linker's stubs, which the others read
     memory functions unwind uncalled pointers execs   the passes, by what they are of
+    unreferenced   the uncalled pass where nothing refers to a function: by where it lies
+    gaps insns     the code no function holds; where it goes on from an instruction, on each processor
     noreturn       the noreturn pass, and what shows that a call never returns
     moved          the unwind pass on Windows: moved parts given back to their functions
     dispatch systables   the dispatch pass: IOKit's external methods; a kernel's system calls, traps, MIG routines

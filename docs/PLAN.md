@@ -14,13 +14,7 @@ no other decompiler:
 
 ## Next
 
-In this order:
-
-1. **Functions nothing refers to where no prologue tells one** (MIPS,
-   PowerPC, RISC-V, Thumb), which IDA leaves out: found by where they lie,
-   reading whole from the end of one function to the next, as
-   [gd](../README.md#also-try) does.
-2. **`xref to` data from the part GCC splits off a function**
+1. **`xref to` data from the part GCC splits off a function**
    (`f.cold`), through a register the rest set: read with what the
    registers hold at the jump there. Now the access is only under
    `*($p + N)`, its base "on entry".
@@ -59,8 +53,8 @@ rda's calls alone, and goes once a release has the fix.
   that is.
 - **A `switch` in a function nothing refers to**, on x86-64 without an
   unwind table. IDA makes each case a function, and leaves out the one
-  with the `switch`; its jump (`ff 24`) and the table's address say whose
-  they are.
+  with the `switch`, which the `uncalled` pass finds without them; its
+  jump (`ff 24`) and the table's address say whose they are.
 - **A `switch` without a check of its value**, in 32-bit ARM code (not
   Thumb) and on MIPS: `default: __builtin_unreachable()`, Rust's `match`
   on an enumeration. IDA doesn't find the table: `dec` shows
