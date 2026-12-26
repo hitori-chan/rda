@@ -176,26 +176,20 @@ impl Env {
 }
 
 impl Drop for Env {
-    /// Stop every IDA process this test started, even after a panic.
+    /// Stop every IDA process this test started, even after a panic: also
+    /// one that starts or ends, which has no record in `nexus/instances`.
     fn drop(&mut self) {
-        let Ok(rd) = std::fs::read_dir(self.dir.path().join("nexus/instances")) else {
-            return;
-        };
-        for e in rd.flatten() {
-            let Some(v) = std::fs::read_to_string(e.path())
-                .ok()
-                .and_then(|t| serde_json::from_str::<Json>(&t).ok())
-            else {
-                continue;
-            };
-            // one process: never 0 or negative (a group, every process)
-            if let Some(pid) = v.get("pid").and_then(Json::as_i64)
-                && let Ok(pid) = libc::pid_t::try_from(pid)
-                && pid > 0
-            {
-                // SAFETY: a pid this test's worker registered.
+        let dir = self.dir.path().to_str().unwrap();
+        for _ in 0..50 {
+            let left = processes_with(dir);
+            if left.is_empty() {
+                return;
+            }
+            for pid in left {
+                // SAFETY: a process with this test's directory in its command line.
                 unsafe { libc::kill(pid, libc::SIGKILL) };
             }
+            std::thread::sleep(std::time::Duration::from_millis(20));
         }
     }
 }
@@ -268,4 +262,15 @@ fn member_names(e: &Env, name: &str) -> Vec<String> {
         .iter()
         .map(|m| m.split(':').next().unwrap().to_string())
         .collect()
+}
+
+/// The processes that have `text` in their command line.
+fn processes_with(text: &str) -> Vec<libc::pid_t> {
+    let all = std::fs::read_dir("/proc").unwrap().flatten();
+    all.filter_map(|p| {
+        let pid = p.file_name().to_str()?.parse().ok()?;
+        let line = std::fs::read(p.path().join("cmdline")).ok()?;
+        String::from_utf8_lossy(&line).contains(text).then_some(pid)
+    })
+    .collect()
 }

@@ -194,7 +194,7 @@ fn reading_is_no_work() {
     // what Hex-Rays makes as rda decompiles (x86's vector types, a call's
     // argument comments, prototypes it guesses) is IDA's: an export lists
     // what people changed, in the process that read and past a save
-    let e = Env::new(&["shapes", "goclient"]);
+    let e = Env::new(&["shapes"]);
     let none = "nothing differs from the baseline";
     e.obj("open shapes");
     e.ok("find c zzqqzz");
@@ -226,28 +226,6 @@ ida_bytes.set_cmt(b, 'mine', False); idas(b, '#3')
     // a database from before the record: known by what they are
     e.ok(r#"py "import ida_netnode; ida_netnode.netnode(\"$ rda ida's\", 0, False).kill(); 1""#);
     has(&e.ok("export"), &[": 1 comment\n"]);
-
-    // Go: its calls' tuples, functions split and strings named
-    e.obj("open goclient");
-    let f = "main.main runtime.memmove runtime.mallocgc runtime.newproc1";
-    e.run(&format!("-d goclient dec {f} --out c/"));
-    let made = e.ok("-d goclient type ls -f 'name ~ QWORDs' --count");
-    assert!(made.trim().parse::<u32>().unwrap() > 0, "{made}");
-    has(&e.ok("-d goclient export"), &[none]);
-    // a prototype and a name people give an item IDA changed are theirs
-    let made = e.rows("-d goclient type ls -f 'name ~ QWORDs' --limit 1")[0]["name"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    e.ok(&[
-        "-d", "goclient", "type", "field", &made, "0x0", "seconds", "__int64",
-    ]);
-    e.ok("-d goclient type apply main.main 'void f(int code)'");
-    let x = e.ok("-d goclient export");
-    has(
-        &x,
-        &[" 1 type, 1 prototype\n", "seconds", "'void(int code)'"],
-    );
 }
 
 #[test]

@@ -109,4 +109,29 @@ fn go_program() {
     let every = e.rows(&["xref", "to", sleep, "--all"]);
     assert_eq!(every.len(), 5, "{every:?}");
     assert_eq!(e.rows(&["find", "calls", sleep]).len(), 1);
+
+    // no code where its strings and constants are
+    let of = "sorted({rda.ida.section(rda.ida.seg(f)) for f in rda.ida.functions()})";
+    lacks(&e.ok(&["py", of]), &["const", "string"]);
+
+    // reading is no work (`store::reading_is_no_work`): its calls' tuples,
+    // functions split and strings named are IDA's
+    let none = "nothing differs from the baseline";
+    let f = "main.main runtime.memmove runtime.mallocgc runtime.newproc1";
+    e.run(&format!("dec {f} --out c/"));
+    let made = e.ok("type ls -f 'name ~ QWORDs' --count");
+    assert!(made.trim().parse::<u32>().unwrap() > 0, "{made}");
+    has(&e.ok("export"), &[none]);
+    // a prototype and a name people give an item IDA changed are theirs
+    let made = e.rows("type ls -f 'name ~ QWORDs' --limit 1")[0]["name"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    e.ok(&["type", "field", &made, "0x0", "seconds", "__int64"]);
+    e.ok("type apply main.main 'void f(int code)'");
+    let x = e.ok("export");
+    has(
+        &x,
+        &[" 1 type, 1 prototype\n", "seconds", "'void(int code)'"],
+    );
 }

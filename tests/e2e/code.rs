@@ -492,25 +492,11 @@ fn a_drivers_callbacks() {
 /// small number reads as an ARM64 trap.
 #[test]
 fn data_beside_code_is_no_function() {
-    let e = Env::new(&["firmware", "goclient"]);
+    let e = Env::new(&["firmware"]);
     e.obj("open firmware");
-    e.obj("open goclient");
-    assert_eq!(
-        col(&e.rows("-d firmware str ls"), "value"),
-        ["firmware fixture"]
-    );
-    for db in ["firmware", "goclient"] {
-        let out = e.ok(&[
-            "-d",
-            db,
-            "py",
-            "sorted({rda.ida.section(rda.ida.seg(f)) for f in rda.ida.functions()})",
-        ]);
-        assert!(
-            !out.contains("const") && !out.contains("rodata") && !out.contains("string"),
-            "{db}: {out}"
-        );
-    }
+    assert_eq!(col(&e.rows("str ls"), "value"), ["firmware fixture"]);
+    let of = "sorted({rda.ida.section(rda.ida.seg(f)) for f in rda.ida.functions()})";
+    lacks(&e.ok(&["py", of]), &["const", "rodata", "string"]);
 }
 
 #[test]
