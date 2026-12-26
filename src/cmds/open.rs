@@ -36,24 +36,26 @@ pub fn finish(
     btf: Option<&Kernel>,
 ) -> Result<Json> {
     let t0 = Instant::now();
+    let job = if no_recover {
+        crate::background::stop(&s.db.idb, Some("recover")); // what this declines
+        None
+    } else {
+        s.await_passes()?
+    };
     session::note(
         app.cli.quiet || !s.spawned || s.db.idb.is_file(),
         "waiting for IDA's analysis",
     );
     s.wait_analysis()?;
     let analysed = t0.elapsed().as_secs_f64();
-    let r = s.call(
-        "recover",
-        json!({"force": force, "decline": no_recover, "btf": btf.map(|k| json!({"path": k.path, "crc": k.crc}))}),
-        Some(s.opts.open_timeout),
+    let recovered = s.passes(
+        json!({
+            "force": force,
+            "decline": no_recover,
+            "btf": btf.map(|k| json!({"path": k.path, "crc": k.crc})),
+        }),
+        job.as_ref(),
     )?;
-    let recovered = r.value["data"]["recovered"].clone();
-    if !no_recover {
-        // IDA's last analysis (a kernelcache's types methods when it runs
-        // idle), then the passes' fixes to it
-        s.wait_analysis()?;
-        s.call("recover", json!({"final": true}), Some(s.opts.open_timeout))?;
-    }
     s.save()?;
     write_map(s)?;
     Ok(json!({"analysis_seconds": (analysed * 10.0).round() / 10.0, "recovered": recovered}))
@@ -63,7 +65,9 @@ pub fn finish(
 /// first if there is none: a kernelcache's kernel is analysed once per
 /// kernelcache, a dyld shared cache's header read in seconds), the images
 /// loaded into it, analysed, and the recovery passes run over all of it.
-pub fn build_images(app: &App, db: &Db, no_recover: bool) -> Result<Session> {
+/// `keep`: what is loaded stays when SIGTERM stops the rest; not in a
+/// database made for one command.
+pub fn build_images(app: &App, db: &Db, no_recover: bool, keep: bool) -> Result<Session> {
     let cache = db
         .cache
         .as_ref()
@@ -84,11 +88,18 @@ pub fn build_images(app: &App, db: &Db, no_recover: bool) -> Result<Session> {
     if let Some(c) = base.cache.as_mut() {
         c.images.clear();
     }
-    load_images(app, db, &base, &set, no_recover)
+    load_images(app, db, &base, &set, no_recover, keep)
 }
 
 /// `db`: a copy of `base` (made first if missing) with the images `set`.
-fn load_images(app: &App, db: &Db, base: &Db, set: &[String], no_recover: bool) -> Result<Session> {
+fn load_images(
+    app: &App,
+    db: &Db,
+    base: &Db,
+    set: &[String],
+    no_recover: bool,
+    keep: bool,
+) -> Result<Session> {
     let quiet = app.cli.quiet;
     let kind = db.cache.as_ref().map_or(CacheKind::Kernel, |c| c.kind);
     if kind == CacheKind::Dyld {
@@ -178,9 +189,19 @@ fn load_images(app: &App, db: &Db, base: &Db, set: &[String], no_recover: bool) 
         match done {
             Ok(_) => Ok(s),
             // loaded, and analysed for minutes: that stays, and what is
-            // left of the analysis and the passes goes on from there
-            Err(e) if !interrupt::requested() && s.save().is_ok() => {
-                kept.set(true);
+            // left of the analysis and the passes goes on from there, after
+            // SIGTERM (`timeout`) too, but not after a Ctrl-C
+            Err(e) if keep && (!interrupt::requested() || interrupt::terminated()) => {
+                let terminated = interrupt::terminated();
+                if terminated {
+                    interrupt::handled(); // the save runs
+                }
+                if s.save().is_ok() {
+                    kept.set(true);
+                    if terminated {
+                        s.leave_passes();
+                    }
+                }
                 Err(e)
             }
             Err(e) => Err(e),
@@ -189,7 +210,7 @@ fn load_images(app: &App, db: &Db, base: &Db, set: &[String], no_recover: bool) 
     if kept.get() {
         session::note(
             quiet,
-            "the images are loaded and the database is saved: the same command goes on from there",
+            "the images are loaded and the database is saved: `rda open` with the same images goes on from there",
         );
     } else if built.is_err() {
         // half a database: its IDA process goes, unsaved (after a Ctrl-C
@@ -502,14 +523,17 @@ pub fn open(
     }
 
     let made = if db.unbuilt() {
-        build_images(app, &db, no_recover).map(|s| (s, json!({})))
+        build_images(app, &db, no_recover, true).map(|s| (s, json!({})))
     } else {
         app.opts_for(&db)
             .and_then(|mut o| {
                 o.load = load.to_vec();
                 Session::connect(&db, o)
             })
-            .and_then(|s| finish(app, &s, no_recover, force, btf.as_ref()).map(|done| (s, done)))
+            .and_then(|mut s| {
+                s.stays = true;
+                finish(app, &s, no_recover, force, btf.as_ref()).map(|done| (s, done))
+            })
     };
     let (s, done) = match made {
         Ok(m) => m,
@@ -803,7 +827,7 @@ fn build_lock(idb: &Path) -> Result<BuildLock> {
 
 /// The database's segments, kept beside rda's other caches: an address
 /// another database of the workspace holds gets a hint (`map_hint`).
-fn write_map(s: &Session) -> Result<()> {
+pub fn write_map(s: &Session) -> Result<()> {
     let r = s.call("mem_map", json!({}), None)?;
     let rows = r.value.get("rows").cloned().unwrap_or(Json::Null);
     let path = map_path(&s.db.idb);
@@ -1287,7 +1311,10 @@ pub fn status(app: &App, q: &QueryOpts) -> Result<String> {
         let jobs: Vec<String> = crate::background::of(idb)
             .into_iter()
             .map(|j| {
-                let what = j.cmd.replace('_', " ");
+                let what = match j.cmd.as_str() {
+                    "recover" => "recovery passes".to_string(),
+                    c => c.replace('_', " "),
+                };
                 if j.progress.is_empty() {
                     format!("{what} (pid {})", j.pid)
                 } else {

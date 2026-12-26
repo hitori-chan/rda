@@ -146,9 +146,18 @@ each has 60 s at most (`decomp.EACH`), so one that never settles doesn't
 hold up the rest.
 
 **Builds that outlast their command** (`background.rs`). When a build
-runs out of the command's time and has under 30 minutes left, the
-command starts a detached `rda` that attaches to the same IDA process
-and calls on with the token. It records its progress in
+runs out of the command's time, or SIGTERM stops the command, and it has
+under 30 minutes left, the command starts a detached `rda` that attaches
+to the same IDA process and calls on with the token. After SIGTERM the
+recovery passes go on so, too: they are recorded once all of them ran,
+so under a `timeout` shorter than that each command would start them
+over. A command that needs them waits for that process
+(`Session::await_passes`) and doesn't run them again if it came to its
+end (`recover.ENDED`); if it was stopped, the command fails rather than
+take them over, or `rda close` would wait for it. What the passes said
+there is kept in the database for the next command that prints notes
+(`recover.untold`). A database made for one command, or thrown away when
+it stops, leaves nothing behind (`Session::stays`). It records its progress in
 `$XDG_CACHE_HOME/rda/jobs/PID.json`, which `rda status` reads. The same
 command run again joins it. `rda close` stops it first, since ida-nexus
 closes a worker only when its last lease goes.

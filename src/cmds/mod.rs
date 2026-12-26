@@ -162,7 +162,7 @@ pub fn run(app: &App, sessions: &mut Sessions) -> Result<String> {
             if crate::nexus::find(&db.idb)?.is_none() {
                 return Ok(message(app, &format!("{} is not open", db.idb.display())));
             }
-            crate::background::stop(&db.idb); // its lease would keep the process up
+            crate::background::stop(&db.idb, None); // its lease would keep the process up
             if *force {
                 let msg = crate::session::close_force(&db, &app.opts_for(&db)?, !no_save)?;
                 return Ok(message(app, &msg));

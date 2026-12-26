@@ -732,7 +732,7 @@ fn fresh_baseline(app: &App, of: &Session) -> Result<std::path::PathBuf> {
                 idb: dir.join(&name),
                 ..db.clone()
             };
-            super::open::build_images(app, &scratch, false)?
+            super::open::build_images(app, &scratch, false, false)?
         } else {
             let bin = dir.join(name.trim_end_matches(".i64"));
             std::fs::copy(&db.source, &bin)

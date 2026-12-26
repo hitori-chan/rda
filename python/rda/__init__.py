@@ -209,7 +209,8 @@ def _call(request: str) -> dict:
         keeper.changed()
     worker.begin(req)
     c = ctx.begin(req.get("limits") or {})
-    due, made = [], len(edit.HISTORY)
+    background = bool((req.get("origin") or {}).get("background"))
+    due, made, args = [], len(edit.HISTORY), {}
     try:
         handler = COMMANDS.get(cmd)
         if handler is None:
@@ -232,6 +233,8 @@ def _call(request: str) -> dict:
                     annot.before_write()
             with hooks.writing() if writes else contextlib.nullcontext():
                 reply = handler(args)
+                if cmd == "recover" and args.get("final") and background:
+                    recover.ENDED.add(req["origin"]["pid"])
                 if req.get("write"):
                     worker.doing("IDA's analysis of what the command changed")
                     hooks.analyse()  # what the write queued (a new prototype: reanalysis)
@@ -269,6 +272,10 @@ def _call(request: str) -> dict:
     elif due:  # a GUI's: its user runs them, told once
         _checked.append(True)
         reply.update(due=due, **_took(due))
+    if cmd == "recover" and (background or args.get("final")):
+        recover.tell_later(c.notes if background else [], ended=bool(args.get("final")))
+    elif cmd not in _QUIET and not background and not req.get("quiet"):
+        c.notes[:0] = recover.untold()
     if c.notes:
         reply["notes"] = c.notes
     if req.get("timing"):

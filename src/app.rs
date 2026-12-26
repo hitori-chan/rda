@@ -308,9 +308,13 @@ impl App {
     pub fn session_for(&self, db: &Db) -> Result<Session> {
         if db.unbuilt() {
             // A cache's images: built from its base database.
-            return crate::cmds::open::build_images(self, db, false);
+            return crate::cmds::open::build_images(self, db, false, true).map(|mut s| {
+                s.stays = true;
+                s
+            });
         }
-        let s = Session::connect(db, self.opts_for(db)?)?;
+        let mut s = Session::connect(db, self.opts_for(db)?)?;
+        s.stays = true;
         if s.spawned && !db.idb.is_file() {
             // A new database: analysis and the recovery passes come first.
             crate::cmds::open::finish(self, &s, false, false, None)?;

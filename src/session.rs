@@ -74,6 +74,17 @@ pub struct Session {
     /// A call gives up on its turn at `--timeout` even when the IDA
     /// process keeps no record (`Watcher::strict`).
     strict: bool,
+    /// Its database stays when the command goes: what SIGTERM stops can go
+    /// on in the background (`leave_behind`). Not one made for the command,
+    /// or thrown away when it stops.
+    pub stays: bool,
+    /// When the command's work here began (`await_passes`).
+    began: std::cell::Cell<SystemTime>,
+    /// Where the recovery passes are, for a background process to go on
+    /// from (`recover`'s arguments).
+    at: std::cell::RefCell<Json>,
+    /// The passes a signal stopped: as asked, and `at`.
+    left: std::cell::RefCell<Option<(Json, Json)>>,
 }
 
 /// What a session tells of each slice's progress.
@@ -805,6 +816,10 @@ impl Session {
             beat: std::cell::RefCell::default(),
             on_progress: None,
             strict: false,
+            stays: false,
+            began: std::cell::Cell::new(SystemTime::now()),
+            at: std::cell::RefCell::default(),
+            left: std::cell::RefCell::default(),
         })
     }
 
@@ -922,14 +937,18 @@ impl Session {
                 Err(mpsc::RecvTimeoutError::Timeout) => self.tick(),
             }
             if interrupt::requested() {
+                // SIGKILL may follow a SIGTERM soon (`timeout -k`)
+                let short = interrupt::terminated() && !whole;
+                let patience = Duration::from_secs(if short { 1 } else { 5 });
                 match cancelled_at {
                     None => {
-                        nexus::cancel(&self.inst, &self.lease_id(), op);
+                        // in a thread: a process in native code answers late
+                        let (inst, lease, op) =
+                            (self.inst.clone(), self.lease_id(), op.to_string());
+                        std::thread::spawn(move || nexus::cancel(&inst, &lease, &op));
                         cancelled_at = Some(Instant::now());
                     }
-                    Some(t) if t.elapsed() > Duration::from_secs(5) => {
-                        return Err(Error::Interrupted);
-                    }
+                    Some(t) if t.elapsed() > patience => return Err(Error::Interrupted),
                     Some(_) => {}
                 }
             } else if let Some(e) = watcher.check() {
@@ -946,6 +965,9 @@ impl Session {
     /// answer rests on them) gets them, as `rda open` runs them, on
     /// `timeout.open`; then the command goes again.
     pub fn call(&self, cmd: &str, args: Json, timeout: Option<f64>) -> Result<Reply> {
+        if cmd != "recover" {
+            self.began.set(SystemTime::now());
+        }
         let asked = args.clone();
         let mut args = args;
         let mut out = String::new();
@@ -955,8 +977,16 @@ impl Session {
         let mut recovered = false;
         let mut progress: Option<String> = None;
         let mut sliced = false; // a slice's state is in `args`: the work can go on
+        let mut again = false; // a slice returned, if only one of queued analysis
+        let mut needs = None; // the time the rest takes, as the slices estimate it
         self.begin(&cmd.replace('_', " "), timeout.is_some());
         loop {
+            if again && interrupt::requested() {
+                // slices too quick to see it as they run
+                self.end();
+                self.spill(&out, &err);
+                return Err(self.stopped(cmd, &asked, &args, sliced, needs));
+            }
             let left = limit - t0.elapsed().as_secs_f64();
             if limit > 0.0 && left < 0.5 {
                 self.end();
@@ -974,6 +1004,9 @@ impl Session {
                 Err(e) => {
                     self.end();
                     self.spill(&out, &err);
+                    if matches!(e, Error::Interrupted) {
+                        return Err(self.stopped(cmd, &asked, &args, sliced, needs));
+                    }
                     return Err(e);
                 }
             };
@@ -1029,7 +1062,13 @@ impl Session {
                 {
                     a.extend(c.iter().map(|(k, v)| (k.clone(), v.clone())));
                 }
-                sliced = true;
+                again = true;
+                // queued analysis run first is no part of the command: `rda
+                // py`'s script is not one to run again
+                sliced |= c
+                    .as_object()
+                    .is_some_and(|c| c.keys().any(|k| k != "_drained"));
+                needs = left;
                 if let Some(left) = left
                     && past_time(left, limit, t0.elapsed().as_secs_f64())
                 {
@@ -1086,25 +1125,138 @@ impl Session {
     /// One going on already for the same command takes it: this command's
     /// slices went on with its work.
     fn go_on(&self, cmd: &str, asked: &Json, args: &Json, e: &mut Error, left: Option<f64>) {
-        if WRITES.contains(&cmd)
-            || cmd == "recover"
-            || interrupt::requested()
-            || self.inst.backend == "gui"
-        {
+        if interrupt::requested() {
+            self.leave_behind(cmd, asked, args, left); // SIGTERM, as its time was up
+            return;
+        }
+        if cmd == "recover" {
             return;
         }
         let Error::Remote(r) = e else { return };
+        if let Some(job) = self.hand_over(cmd, asked, args, left) {
+            r.hint = Some(format!(
+                "it goes on in the background ({job}; `rda status` shows it), and the same command then answers at once; --timeout SECS waits for it instead"
+            ));
+        }
+    }
+
+    /// A background build doing the rest of `cmd` (`asked`), at its slice
+    /// in `args`: its pid, and `left` as estimated. None: a write, or a
+    /// GUI's database, or no process could start.
+    fn hand_over(&self, cmd: &str, asked: &Json, args: &Json, left: Option<f64>) -> Option<String> {
+        if WRITES.contains(&cmd) || self.inst.backend == "gui" {
+            return None;
+        }
         let pid = match crate::background::same(&self.db.idb, cmd, asked) {
             Some(j) => j.pid,
-            None => match crate::background::start(self, cmd, asked, args) {
-                Ok(pid) => pid,
-                Err(_) => return,
-            },
+            None => crate::background::start(self, cmd, asked, args).ok()?,
         };
         let when = left.map_or_else(String::new, |l| format!(", {}", about(l)));
-        r.hint = Some(format!(
-            "it goes on in the background (pid {pid}{when}; `rda status` shows it), and the same command then answers at once; --timeout SECS waits for it instead"
-        ));
+        Some(format!("pid {pid}{when}"))
+    }
+
+    /// A signal stopped `cmd` at its slice in `args`: what SIGTERM stopped
+    /// goes on in the background, if its slices build something. The
+    /// passes are `passes`'s to hand over.
+    fn stopped(
+        &self,
+        cmd: &str,
+        asked: &Json,
+        args: &Json,
+        sliced: bool,
+        left: Option<f64>,
+    ) -> Error {
+        if cmd == "recover" {
+            args.clone_into(&mut self.at.borrow_mut());
+        } else if sliced {
+            self.leave_behind(cmd, asked, args, left);
+        }
+        Error::Interrupted
+    }
+
+    /// SIGTERM (`timeout 60 rda …`) stopped `cmd` as it built something, or
+    /// ran the recovery passes: that goes on in the background, and a note
+    /// says so. Ctrl-C stops it for good, and so does a SIGTERM to a
+    /// background build (`background::stop`).
+    fn leave_behind(&self, cmd: &str, asked: &Json, args: &Json, left: Option<f64>) {
+        if self.stays && interrupt::terminated() {
+            self.leave(cmd, asked, args, left);
+        }
+    }
+
+    fn leave(&self, cmd: &str, asked: &Json, args: &Json, left: Option<f64>) {
+        if BACKGROUND.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
+        if let Some(l) = left.filter(|l| *l > crate::background::MAX) {
+            note(
+                false,
+                &format!(
+                    "stopped by SIGTERM: the rest would take {}, too long to go on in the background; `rda --timeout 0` waits for it",
+                    about(l)
+                ),
+            );
+            return;
+        }
+        let Some(job) = self.hand_over(cmd, asked, args, left) else {
+            return;
+        };
+        let what = if cmd == "recover" {
+            "the recovery passes go on"
+        } else {
+            "what it was building goes on"
+        };
+        note(
+            false,
+            &format!(
+                "stopped by SIGTERM: {what} in the background ({job}; `rda status` shows it); run the same command again, and it goes on from there. `rda --timeout SECS` bounds a command without stopping it halfway"
+            ),
+        );
+    }
+
+    /// The recovery passes a background process runs already (SIGTERM
+    /// stopped the command that started them): waited for, not run twice.
+    /// None: there were none. An error when they were stopped since this
+    /// command began: who closes the database doesn't want them run here
+    /// instead.
+    pub fn await_passes(&self) -> Result<Option<crate::background::Job>> {
+        let (t0, limit) = (Instant::now(), self.opts.open_timeout);
+        let mut last: Option<crate::background::Job> = None;
+        loop {
+            let job = crate::background::of(&self.db.idb)
+                .into_iter()
+                .find(|j| j.cmd == "recover" && j.pid != std::process::id());
+            let Some(j) = job else {
+                self.end();
+                if crate::background::passes_stopped(&self.db.idb, self.began.get()) {
+                    return Err(Error::Ida(
+                        "the recovery passes this waited for were stopped, by `rda close` or a signal: the same command runs them again".into(),
+                    ));
+                }
+                return Ok(last);
+            };
+            if last.is_none() {
+                note(
+                    self.opts.quiet,
+                    &format!(
+                        "waiting for the recovery passes, which go on in the background (pid {}) since SIGTERM stopped `{}`",
+                        j.pid, j.argv
+                    ),
+                );
+                self.begin("recover", true);
+            }
+            if interrupt::requested() {
+                self.end();
+                return Err(Error::Interrupted);
+            }
+            if limit > 0.0 && t0.elapsed().as_secs_f64() > limit {
+                self.end();
+                return Err(out_of_time("recover", limit, Some(&j.progress)));
+            }
+            self.progress(&j.progress);
+            last = Some(j);
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 
     /// What the command's slices printed before it failed, and the failed
@@ -1125,13 +1277,8 @@ impl Session {
     /// runs them (open::finish, without its save): seconds they took.
     fn recover_first(&self, names: &[String]) -> Result<f64> {
         let t0 = Instant::now();
-        self.call("recover", json!({}), Some(self.opts.open_timeout))?;
-        self.wait_analysis()?;
-        self.call(
-            "recover",
-            json!({"final": true}),
-            Some(self.opts.open_timeout),
-        )?;
+        let job = self.await_passes()?;
+        self.passes(json!({}), job.as_ref())?;
         if self.opts.verbose > 0 {
             note(
                 false,
@@ -1143,6 +1290,55 @@ impl Session {
             );
         }
         Ok(t0.elapsed().as_secs_f64())
+    }
+
+    /// The recovery passes still to run (`args`: `recover`'s), IDA's last
+    /// analysis (a kernelcache's types methods when it runs idle), then
+    /// the passes' fixes to it (`final` alone: those). What the passes
+    /// found. `after`: the background process waited for, which ran them:
+    /// not again, if it was asked the same and came to its end. Those
+    /// SIGTERM stops go on in the background.
+    pub fn passes(&self, args: Json, after: Option<&crate::background::Job>) -> Result<Json> {
+        let mut args = args;
+        if let Some(j) = after
+            && (args["force"] != true || j.asked["force"] == true)
+            && (args["btf"].is_null() || args["btf"] == j.asked["btf"])
+        {
+            args["waited"] = json!(j.pid);
+        }
+        args.clone_into(&mut self.at.borrow_mut());
+        let r = self.run_passes(&args);
+        if matches!(r, Err(Error::Interrupted)) && args["decline"] != true {
+            let at = self.at.take();
+            self.leave_behind("recover", &args, &at, None);
+            *self.left.borrow_mut() = Some((args, at));
+        }
+        r
+    }
+
+    fn run_passes(&self, args: &Json) -> Result<Json> {
+        let limit = Some(self.opts.open_timeout);
+        let mut found = Json::Null;
+        if args["final"] != true {
+            let data = self.call("recover", args.clone(), limit)?.value["data"].take();
+            found = data["recovered"].clone();
+            if data["ended"] == true || args["decline"] == true {
+                return Ok(found);
+            }
+        }
+        let last = json!({"final": true});
+        last.clone_into(&mut self.at.borrow_mut());
+        self.wait_analysis()?;
+        self.call("recover", last, limit)?;
+        Ok(found)
+    }
+
+    /// The passes SIGTERM stopped (`passes`), for a database that stays
+    /// after all: they go on in the background.
+    pub fn leave_passes(&self) {
+        if let Some((asked, at)) = self.left.take() {
+            self.leave("recover", &asked, &at, None);
+        }
     }
 
     /// One slice: `limit`, IDA's time for it (None: no limit).
@@ -1161,6 +1357,9 @@ impl Session {
         }
         if self.opts.verbose > 0 {
             req["timing"] = Json::Bool(true);
+        }
+        if self.opts.quiet {
+            req["quiet"] = Json::Bool(true); // notes it doesn't print are kept
         }
         let op = nexus::operation_id();
         req["op"] = json!(op);

@@ -768,7 +768,7 @@ Another tool's words, and shell habits that go wrong with rda:
 | `rda fn show F`, `rda sym find X` | `rda fn get F`, `rda sym ls X` |
 | `rda xref ADDR`, `rda cg ADDR` | `rda xref to ADDR`, `rda cg callers ADDR` |
 | `rda search X` | `rda find str X`, `rda find c X` or `rda fn ls X` |
-| `timeout 60 rda …` | `rda --timeout 60 …`: a client killed mid-call can wedge its IDA process |
+| `timeout 60 rda …` | `rda --timeout 60 …`: it says how far it got, and prints the rows it has |
 | `2>/dev/null` | `2>&1`, or `-q` (keeps the line saying a list was cut) |
 | a Python loop over `get_qword` | `rda mem read A --as 'struct { u32 n; void *fn; }' -n N` (one row a record) |
 | `rda dis $((0x100003f48 + 8))` | `rda dis 0x100003f48+8`: `$((…))` prints decimal, and bare digits are hex |
@@ -784,8 +784,9 @@ The habits that matter most, to paste into your notes or a project's
 - `rda --help`, `rda help COMMAND`, `rda help targets|filter|formats`.
 - Keep stderr (`2>&1`): its `[rda]` notes qualify the answer, and an
   error's `tip:` lines say what to run.
-- Bound a command with `--timeout SECS`, not `timeout N rda …`: a client
-  killed mid-call can wedge its IDA process.
+- Bound a command with `--timeout SECS`, not `timeout N rda …`: it says
+  how far it got. A build either stops goes on in the background
+  (`rda status`): run the command again, it goes on from there.
 - Read slices with rda, not the shell: `dec F --grep RE -C 2`,
   `--lines A:B`, `--at ADDR`; `dis F -n 20`; lists take `-f`, `--fields`,
   `--count`.

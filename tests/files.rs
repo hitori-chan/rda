@@ -180,7 +180,7 @@ fn a_jobs_record_never_stops_another_process() {
         .to_string(),
     )
     .unwrap();
-    background::stop(Path::new("/x/y.i64"));
+    background::stop(Path::new("/x/y.i64"), None);
     assert!(other.try_wait().unwrap().is_none());
     assert!(!record.exists());
     other.kill().unwrap();

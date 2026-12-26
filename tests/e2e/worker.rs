@@ -1472,3 +1472,250 @@ fn an_interrupted_write_is_whole_or_not_at_all() {
     assert_eq!(stopped(start(&["batch", "many"]), 500), Some(130));
     assert!(t0.elapsed() < Duration::from_secs(10));
 }
+
+/// `hello` with three recovery passes to run again. Each says what it does
+/// in the file `log`; `slots` waits for the file `go1`, and `rodata`, the
+/// last, for `go2`, then fails.
+struct Passes(Env);
+
+impl Passes {
+    fn new() -> Passes {
+        let e = Env::new(&["hello"]);
+        e.obj("open hello");
+        Passes(e)
+    }
+
+    /// The three due once more.
+    fn due(&self) {
+        let at = |name: &str| self.0.work().join(name);
+        for f in ["log", "go1", "go2"] {
+            let _ = std::fs::remove_file(at(f));
+        }
+        let script = r#"
+import importlib, os, time
+r = importlib.import_module(rda.__name__ + '.recover')
+d = r.recorded()
+def slow(name, fn):
+    def f():
+        with open('LOG', 'a') as o: print(name, file=o)
+        t, go = time.monotonic(), {'slots': 'GO1', 'rodata': 'GO2'}.get(name, '/')
+        while not os.path.exists(go) and time.monotonic() - t < 60: time.sleep(0.02)
+        with open('LOG', 'a') as o: print(name, 'done', file=o)
+        return 1 / 0 if name == 'rodata' else fn()
+    return f
+slowed = getattr(r, 'slowed', False)
+for i, (n, v, t, fn) in enumerate(r.PASSES):
+    if n in ('pointers', 'slots', 'rodata'):
+        d['passes'][n] = 0
+        if not slowed: r.PASSES[i] = (n, v, t, slow(n, fn))
+r.slowed = True
+d.pop('failed', None)
+r._record(d)
+rda._checked.clear()
+"#;
+        let script = script
+            .replace("LOG", at("log").to_str().unwrap())
+            .replace("GO", at("go").to_str().unwrap());
+        self.0.ok(&["py", &script]);
+    }
+
+    fn log(&self) -> String {
+        std::fs::read_to_string(self.0.work().join("log")).unwrap_or_default()
+    }
+
+    fn go(&self, n: u32) {
+        std::fs::write(self.0.work().join(format!("go{n}")), "").unwrap();
+    }
+
+    /// `command` started, its stderr in the file `err`.
+    fn start(&self, command: &str, err: &str) -> Child {
+        let f = std::fs::File::create(self.0.work().join(err)).unwrap();
+        let mut c = self.0.cmd(command);
+        c.stdout(Stdio::null()).stderr(f).spawn().unwrap()
+    }
+
+    /// Wait for the file `name` to have `text`.
+    #[track_caller]
+    fn until(&self, name: &str, text: &str) {
+        let (t0, p) = (Instant::now(), self.0.work().join(name));
+        let said = || std::fs::read_to_string(&p).unwrap_or_default();
+        while !said().contains(text) {
+            let late = t0.elapsed() > Duration::from_secs(30);
+            assert!(!late, "{name} has no {text:?}: {}", said());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// The stderr of `command`, stopped by `signal` once the log has `at`:
+    /// twice, as `timeout` does.
+    #[track_caller]
+    fn stop(&self, command: &str, at: &str, signal: libc::c_int) -> String {
+        let mut c = self.start(command, "stopped");
+        self.until("log", at);
+        for _ in 0..2 {
+            // SAFETY: kill takes a pid and a signal.
+            unsafe { libc::kill(libc::pid_t::try_from(c.id()).unwrap(), signal) };
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(c.wait().unwrap().code(), Some(130));
+        self.0.file("stopped")
+    }
+
+    /// What goes on in the background, as `rda status` says.
+    fn building(&self) -> String {
+        let r = self.0.rows("status");
+        r[0]["building"].as_str().unwrap_or_default().to_string()
+    }
+
+    #[track_caller]
+    fn quiet_within(&self, secs: u64) {
+        let t0 = Instant::now();
+        while !self.building().is_empty() {
+            assert!(
+                t0.elapsed() < Duration::from_secs(secs),
+                "{}",
+                self.building()
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+const LEFT: &str = "stopped by SIGTERM: the recovery passes go on in the background (pid ";
+const WAITS: &str = "waiting for the recovery passes, which go on in the background (pid ";
+const QUEUED: &str = "waiting for the IDA process: it is running `rda xref to compute` (pid ";
+const FAILED: &str =
+    "the recovery pass rodata (read-only data the code writes) stopped on an error";
+
+/// `timeout 60 rda …` sends SIGTERM twice at once. The command ends with a
+/// note, its recovery passes go on in the background, and the next command
+/// that needs them waits for them: under a `timeout` shorter than they
+/// take, each one started them over, for ever. Ctrl-C stops them for good.
+#[test]
+fn the_passes_sigterm_stops_go_on() {
+    let p = Passes::new();
+    let e = &p.0;
+    let ran = |n: usize| {
+        let log = p.log();
+        for pass in ["pointers", "slots", "rodata"] {
+            assert_eq!(log.matches(&format!("{pass} done")).count(), n, "{log}");
+        }
+    };
+    p.due();
+    let err = p.stop("xref to compute", "slots", libc::SIGTERM);
+    has(&err, &[LEFT, "error: interrupted"]);
+    let b = p.building();
+    assert!(b.starts_with("recovery passes"), "{b}");
+    // its call gets its turn after `slots`, before the job's next pass
+    let mut c = p.start("xref to compute", "waits");
+    p.until("waits", QUEUED);
+    p.go(1);
+    p.until("waits", WAITS);
+    p.go(2);
+    assert_eq!(c.wait().unwrap().code(), Some(0));
+    has(
+        &e.file("waits"),
+        &["since SIGTERM stopped `rda xref to compute`", FAILED],
+    );
+    // each to its end once, and those before the signal not again
+    ran(1);
+    assert_eq!(p.log().matches("pointers\n").count(), 1, "{}", p.log());
+    assert_eq!(p.building(), "");
+
+    // nobody waits: the next command says what they said, once
+    p.due();
+    p.stop("xref to compute", "slots", libc::SIGTERM);
+    p.go(1);
+    p.go(2);
+    p.quiet_within(30);
+    // (not one that prints no notes), in another process too
+    assert_eq!(e.run("fn get main -q").err, "");
+    e.ok("close");
+    has(&e.run("fn get main").err, &[FAILED]);
+    assert_eq!(e.run("fn get main").err, "");
+    e.ok("close");
+    assert_eq!(e.run("fn get main").err, "");
+
+    // all of them asked for, and waited for: not run twice
+    p.due();
+    p.stop("open --recover", "slots", libc::SIGTERM);
+    let mut c = p.start("open --recover", "waits");
+    p.until("waits", WAITS);
+    p.go(1);
+    p.go(2);
+    assert_eq!(c.wait().unwrap().code(), Some(0));
+    has(&e.file("waits"), &[FAILED]);
+    ran(1);
+
+    p.due();
+    let err = p.stop("xref to compute", "slots", libc::SIGINT);
+    assert_eq!(err.trim(), "error: interrupted");
+    assert_eq!(p.building(), "");
+}
+
+/// `rda close` stops what goes on in the background, and a command waiting
+/// for it doesn't take it over. `open --no-recover` stops the passes it
+/// declines.
+#[test]
+fn what_goes_on_after_sigterm_stops() {
+    let p = Passes::new();
+    let e = &p.0;
+    p.due();
+    p.go(1);
+    p.stop("xref to compute", "rodata", libc::SIGTERM);
+    e.ok("open --no-recover");
+    assert_eq!(p.building(), "");
+    assert!(!p.log().contains("rodata done"), "{}", p.log());
+
+    p.due();
+    p.stop("xref to compute", "slots", libc::SIGTERM);
+    let mut c = p.start("xref to compute", "waits");
+    p.until("waits", QUEUED);
+    e.ok("close --no-save");
+    assert_eq!(c.wait().unwrap().code(), Some(3));
+    has(
+        &e.file("waits"),
+        &["were stopped, by `rda close` or a signal"],
+    );
+    assert!(e.rows("status").is_empty());
+
+    // an index, never done here
+    let index = "
+X = rda.codeindex
+def build(sps, need):
+    with open('LOG', 'a') as o: o.write('indexing')
+    return 'indexing'
+X.build = build
+"
+    .replace("LOG", e.work().join("log").to_str().unwrap());
+    e.ok(&["py", &index]);
+    let err = p.stop("find insn 'call compute'", "indexing", libc::SIGTERM);
+    has(
+        &err,
+        &["stopped by SIGTERM: what it was building goes on in the background (pid "],
+    );
+    let t0 = Instant::now();
+    while !p.building().starts_with("find insn: indexing") {
+        assert!(t0.elapsed() < Duration::from_secs(20), "{}", p.building());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    e.ok("close --no-save");
+    assert!(e.rows("status").is_empty());
+
+    // a script is no build: stopped, it isn't run again. Queued analysis
+    // comes before it, in a slice of its own
+    std::fs::remove_file(e.work().join("log")).unwrap();
+    let script = "
+import time
+with open('LOG', 'a') as o: print('script', file=o)
+while True: time.sleep(0.02)
+"
+    .replace("LOG", e.work().join("log").to_str().unwrap());
+    std::fs::write(e.work().join("s.py"), script).unwrap();
+    e.ok("py 'r = rda.recover; r.whole = r.drain; r.drain = lambda over: setattr(r, \"drain\", r.whole)'");
+    let err = p.stop("py -F s.py", "script", libc::SIGTERM);
+    assert_eq!(err.trim(), "error: interrupted");
+    assert_eq!(p.building(), "");
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(p.log(), "script\n");
+}

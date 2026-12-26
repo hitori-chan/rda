@@ -208,6 +208,12 @@ pub fn starttime(pid: u32) -> Option<u64> {
     stat(&format!("/proc/{pid}/stat"))?.get(19)?.parse().ok()
 }
 
+/// `pid` ended, and its parent has yet to ask how.
+#[must_use]
+pub fn zombie(pid: u32) -> bool {
+    stat(&format!("/proc/{pid}/stat")).is_some_and(|f| f.first().is_some_and(|s| s == "Z"))
+}
+
 /// The CPU time of `pid`'s main thread, in clock ticks.
 #[must_use]
 pub fn main_cpu(pid: u32) -> Option<u64> {

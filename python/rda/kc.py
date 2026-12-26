@@ -8,7 +8,7 @@ address's image is the name's part before the colon."""
 import ida_kcu
 import ida_segment
 
-from . import annot, err, ida
+from . import annot, err, ida, recover
 from .registry import command
 
 
@@ -49,6 +49,7 @@ def kc_load(args: dict) -> dict:
         return {"data": {"images": sorted(have), "loaded": args.get("loaded", [])}}
     bundle = todo[0]
     load(bundle)
+    recover.forget()
     loaded = [*args.get("loaded", []), bundle]
     if len(todo) > 1:
         return {"continue": {"loaded": loaded}, "progress": f"loading {todo[1]} ({len(loaded) + 1} of {len(kexts)})"}

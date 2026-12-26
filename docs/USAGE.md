@@ -185,7 +185,10 @@ A long command shows its progress on a terminal. In a pipe only `open`,
 or another client for long.
 
 Ctrl-C stops the operation in IDA (exit 130), and a write it cuts short
-is undone; a second one exits at once.
+is undone; a second one exits at once. SIGTERM, which `timeout 60 rda …`
+sends, stops the command alone: an index, `find c`'s C or the recovery
+passes go on [in the background](COMMANDS.md#background-builds), and the
+next command that needs them goes on from there.
 
 ### Timeouts
 
@@ -203,8 +206,8 @@ is undone; a second one exits at once.
 
 > [!WARNING]
 > Bound a command with `--timeout`, not by killing rda (`timeout 60 rda
-> …`): a client killed mid-call cancels its operation, which can [wedge
-> ida-nexus](RESEARCH.md#ida-nexus-deadlocks-on-an-interrupt-as-a-call-ends).
+> …`): out of its own time, a search prints the rows it has and says how
+> far it got. SIGKILL (`timeout -s KILL`) loses the work, too.
 
 ### A busy IDA process
 

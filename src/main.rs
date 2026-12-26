@@ -15,10 +15,10 @@ use rda::session::{message, say};
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() {
-    if let Ok(spec) = std::env::var(rda::background::ENV) {
+    if std::env::var_os(rda::background::ENV).is_some() {
         // SAFETY: before any thread; the jobs it starts don't inherit it.
         unsafe { std::env::remove_var(rda::background::ENV) };
-        std::process::exit(rda::background::run(&spec));
+        std::process::exit(rda::background::run());
     }
     let cli = cli::parse();
     std::process::exit(run(cli));

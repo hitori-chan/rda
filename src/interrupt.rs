@@ -1,11 +1,15 @@
 //! Ctrl-C (and SIGTERM, SIGHUP): the first asks the running IDA operation
-//! to stop (`/cancel_operation`); a second exits at once.
+//! to stop (`/cancel_operation`); a second exits at once. SIGTERM is what
+//! `timeout 60 rda …` sends: what the command was building then goes on in
+//! the background (`Session::leave_behind`), or the next one under the
+//! same `timeout` would start it again, for ever.
 
 use std::sync::Once;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// When the first signal came (`now_ms`); 0: none did.
 static FIRST: AtomicU64 = AtomicU64::new(0);
+static TERMINATED: AtomicBool = AtomicBool::new(false);
 static HANDLED: AtomicBool = AtomicBool::new(false);
 static INSTALL: Once = Once::new();
 
@@ -25,10 +29,10 @@ fn now_ms() -> u64 {
     u64::try_from(ms).unwrap_or(0).max(1)
 }
 
-extern "C" fn on_signal(_: libc::c_int) {
+extern "C" fn on_signal(sig: libc::c_int) {
     let now = now_ms();
     match FIRST.compare_exchange(0, now, Ordering::SeqCst, Ordering::SeqCst) {
-        Ok(_) => {}
+        Ok(_) => TERMINATED.store(sig == libc::SIGTERM, Ordering::SeqCst),
         Err(first) if now.saturating_sub(first) < ONE => {}
         // SAFETY: _exit is async-signal-safe.
         Err(_) => unsafe { libc::_exit(130) },
@@ -49,6 +53,13 @@ pub fn install() {
 #[must_use]
 pub fn requested() -> bool {
     FIRST.load(Ordering::SeqCst) != 0 && !HANDLED.load(Ordering::SeqCst)
+}
+
+/// It was SIGTERM that asked: a time limit from outside, not a person who
+/// wants the work to stop.
+#[must_use]
+pub fn terminated() -> bool {
+    requested() && TERMINATED.load(Ordering::SeqCst)
 }
 
 /// The command stops for the Ctrl-C: the IDA calls that end its work (the

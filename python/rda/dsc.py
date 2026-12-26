@@ -25,7 +25,7 @@ import ida_idp
 import ida_loader
 import ida_segment
 
-from . import annot, err, ida, rawtext
+from . import annot, err, ida, rawtext, recover
 from .registry import command
 
 
@@ -262,6 +262,7 @@ def dsc_load(args: dict) -> dict:
     if not todo:
         return {"data": {"images": images(), "loaded": args.get("loaded", [])}}
     load(todo[0])
+    recover.forget()
     loaded = [*args.get("loaded", []), todo[0]]
     if len(todo) > 1:
         return {"continue": {"loaded": loaded}, "progress": f"loading {todo[1]} ({len(loaded) + 1} of {len(want)})"}

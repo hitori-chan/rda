@@ -91,7 +91,7 @@ import ida_typeinf
 import ida_ua
 import ida_xref
 
-from . import ctx, hooks, ida, lang, linux, linuxtypes, origin, worker
+from . import ctx, hooks, ida, keeper, lang, linux, linuxtypes, origin, worker
 from .registry import command
 
 NODE = "$ rda"
@@ -1940,10 +1940,50 @@ and IDA's analysis of the code again makes functions; `execs` makes a
 program's functions, which the others never read."""
 
 
+def forget() -> None:
+    """Images were loaded into a copy of a database that ran the passes,
+    maybe: all of them are to run."""
+    _record({})
+
+
+ENDED: set[int] = set()
+"""The background processes that ran the passes to their end (`final`)."""
+
+_said: list[str] = []
+_told = [False]  # nothing is left to tell
+
+
+def tell_later(notes: list[str], ended: bool) -> None:
+    """What the passes said in a background process (their command was
+    stopped): kept in the database once they ended, for the next command
+    that prints notes (`untold`)."""
+    _said.extend(notes)
+    if ended and _said:
+        rec = recorded()
+        _record({**rec, "untold": [*rec.get("untold", []), *_said]})
+        _said.clear()
+        _told[0] = False
+
+
+def untold() -> list[str]:
+    """`tell_later`'s notes, once."""
+    if _told[0]:
+        return []
+    _told[0] = True
+    rec = recorded()
+    if said := rec.pop("untold", []):
+        keeper.changed()
+        _record(rec)
+    return said
+
+
 @command("recover")
 def recover(args: dict) -> dict:
     """One pass per call (`step`: its index in the due list): returns
-    `continue` until done."""
+    `continue` until done. `waited`: the background process the CLI
+    waited for, which was to run the same."""
+    if args.get("waited") in ENDED:
+        return {"data": {"recovered": recorded().get("stats", {}), "ended": True}}
     if args.get("final"):  # after IDA's last analysis: a kernelcache's types methods late
         from . import annot
 
