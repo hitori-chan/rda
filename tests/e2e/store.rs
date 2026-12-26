@@ -235,7 +235,7 @@ fn what_no_event_tells_is_work() {
     for open in ["open wrapped", "open wrapped --fresh --no-recover"] {
         e.obj(open);
         e.run("fn rm 0x40004008");
-        e.ok("py 'rda.annot._save(rda.annot.snapshot()); 1'"); // as if IDA had missed it
+        e.ok("py 'rda.annot.save(rda.annot.snapshot()); 1'"); // as if IDA had missed it
         has(&e.ok("export"), &["nothing differs from the baseline"]);
         e.ok("py 'import ida_auto; ida_auto.auto_make_proc(0x40004008); 1'");
         has(&e.ok("export"), &[": 1 function\n", "fn create 40004008 "]);
@@ -285,7 +285,7 @@ fn a_scripts_work_is_told_from_idas() {
     let e = Env::new(&["wrapped", "shapes"]);
     e.obj("open wrapped");
     e.run("fn rm 0x40004008");
-    e.ok("py 'rda.annot._save(rda.annot.snapshot()); 1'"); // as if IDA had missed it
+    e.ok("py 'rda.annot.save(rda.annot.snapshot()); 1'"); // as if IDA had missed it
     e.ok("save");
     let queue = "ida_auto.auto_make_proc(0x40004008)";
     let mine = "rda.decomp.decompile(f)";
@@ -954,9 +954,9 @@ fn types_of_any_name_come_back() {
         let py = r#"
 import importlib
 m = lambda n: importlib.import_module(rda.__name__ + '.' + n)
-A, L, O = m('annot'), m('ltypes'), m('origin')
+X, L, O = m('export'), m('ltypes'), m('origin')
 for n in [n for n, _ in L._types()]:
-    was = O.one_line(n, L.find(n)); L.type_create({'c': A._declared(n)}); now = O.one_line(n, L.find(n))
+    was = O.one_line(n, L.find(n)); L.type_create({'c': X._declared(n)}); now = O.one_line(n, L.find(n))
     if now != was: print(was, '->', now)
 print('done')
 "#;

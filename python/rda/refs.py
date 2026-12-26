@@ -86,7 +86,7 @@ _STATEMENT = {
 def _text(e, cf) -> str:
     """An expression as `dec` prints it (names demangled, a C symbol's
     without its `_`)."""
-    from .decomp import expr_text as printed
+    from .printed import expr_text as printed
 
     return printed(cf, e)
 
@@ -422,7 +422,7 @@ class _Visitor(hx.ctree_visitor_t):
         statement's on several, of which it picks one."""
         if item.is_expr():
             if self.lines is None:
-                from .decomp import item_lines
+                from .printed import item_lines
 
                 self.lines = item_lines(self.cf)
             return self.lines.get(item.index)

@@ -22,7 +22,7 @@ import zlib
 
 import ida_name
 
-from . import addrs, codeindex, ctx, decomp, err, fmt, hooks, ida, names, persist
+from . import addrs, codeindex, ctx, decomp, err, fmt, hooks, ida, names, persist, printed
 from .registry import command
 
 # function → its lines (address, text); function → why Hex-Rays failed:
@@ -146,7 +146,7 @@ def find_c(args: dict) -> dict:
                 return out
             made[f] = hooks.settled_count()  # what its own decompile changes shows in it too
             try:
-                known[f] = decomp.lines(decomp.decompile(f, cache=False))
+                known[f] = printed.lines(decomp.decompile(f, cache=False))
             except err.Err as e:
                 failed[f] = (
                     None if e.code == "decompile_timeout" else (getattr(e, "why", e.msg), getattr(e, "callee", None))

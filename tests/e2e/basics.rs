@@ -164,7 +164,7 @@ fn elf_lists_and_code() {
         "py",
         "c = rda.ctx.current(); real, c.over = c.over, lambda: True; seen = []; \
          W = rda.worker; doing, W.doing = W.doing, seen.append; \
-         r = rda.decomp.dec({'targets': ['main', 'add', 'mul'], 'nth': [5, 9]}); \
+         r = rda.dec.dec({'targets': ['main', 'add', 'mul'], 'nth': [5, 9]}); \
          W.doing = doing; c.over = real; \
          assert (len(r['rows']), r['rest']) == (1, 2), r; \
          assert seen[0].endswith(', 5 of 9'), seen",
@@ -1056,16 +1056,16 @@ fn text_in_memory() {
     let consts = e.rows("find const 0x10");
     e.ok(&[
         "py",
-        "import importlib, array; R = rda.rawtext; C = importlib.import_module(rda.__name__ + '.codeindex'); \
+        "import importlib, array; R = rda.rawtext; C = rda.codeindex; O = rda.operands.Operands; \
          R._cache['segs'].clear(); C._cache.clear(); left = [40]\n\
          def stop(*a):\n    left[0] -= 1\n    if not left[0]: raise KeyboardInterrupt\n    return array.array(*a)\n\
          R.array = stop; segs = [rda.ida.seg(0x10000000)]\n\
          for n in range(4, 8):\n    left[0] = n\n    try: R.build(segs, lambda: False, False)\n    except KeyboardInterrupt: pass\n\
-         R.array = array.array; add = C.Operands.add\n\
+         R.array = array.array; add = O.add\n\
          def part(self, h, i, j):\n    add(self, h, i, (i + j) // 2); raise KeyboardInterrupt\n\
-         C.Operands.add = part\n\
+         O.add = part\n\
          for s in C.spans('operands'):\n    try: s.step('operands', None)\n    except KeyboardInterrupt: pass\n\
-         C.Operands.add = add; heads = rda.ida.heads\n\
+         O.add = add; heads = rda.ida.heads\n\
          C._cache.clear()\n\
          def some(a, b):\n    yield from list(heads(a, b))[:5]; raise KeyboardInterrupt\n\
          rda.ida.heads = some\n\

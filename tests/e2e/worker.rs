@@ -454,14 +454,15 @@ f in rda.hooks.referrers(m)""#);
 /// prints and the runs of them `find const` decodes.
 const COUNT: &str = "C = rda.codeindex
 C.printed = C.decoded = 0
-text, add = C.text, C.Operands.add
+O = rda.operands.Operands
+text, add = C.text, O.add
 def one(*a):
     C.printed += 1
     return text(*a)
 def run(*a):
     C.decoded += 1
     return add(*a)
-C.text, C.Operands.add = one, run
+C.text, O.add = one, run
 1
 ";
 
@@ -541,7 +542,7 @@ fn an_export_whose_decompiles_make_a_type() {
     e.ok("lvar cmt compute v2 'the sum'");
     e.ok(r#"py "
 import ida_typeinf
-A, H = rda.annot, rda.hooks
+A, H = rda.export, rda.hooks
 D = A.decompile
 def late(f, **k):
     A.decompile = D

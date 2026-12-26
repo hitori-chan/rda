@@ -12,7 +12,7 @@ fn objc_sends() {
     assert!(e.rows("cmt ls").is_empty());
     let older = "import ida_bytes as ib; b = rda.annot.baseline(); del b['off_items']; \
                  b['cmts'] = {k: c for k, c in b['cmts'].items() if ib.is_head(ib.get_flags(int(k.split(':')[0], 16)))}; \
-                 rda.annot._save(b)";
+                 rda.annot.save(b)";
     e.ok(&["py", older]);
     assert!(e.rows("cmt ls").is_empty());
     e.ok("cmt set _objc_msgSend 'the runtime'");

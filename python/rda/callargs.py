@@ -30,7 +30,7 @@ import ida_regfinder
 import ida_typeinf
 import ida_xref
 
-from . import ctx, decomp, err, fmt, ida, names
+from . import ctx, decomp, err, fmt, ida, names, printed
 
 _CLIP = 120
 _REACH = 10000  # instructions a copy's call is looked for in
@@ -255,7 +255,7 @@ class _Calls(hx.ctree_visitor_t):
             vs = self._writes.get(e.v.idx)
         if vs:
             return _one(list(vs))
-        s = decomp.expr_text(self.cf, e)
+        s = printed.expr_text(self.cf, e)
         return s if len(s) <= _CLIP else s[: _CLIP - 1] + "…"
 
 

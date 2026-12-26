@@ -187,7 +187,7 @@ fn a_librarys_function_keeps_its_mark() {
     assert_eq!(e.ok(&["py", pass]).trim(), "[false,false,true,true]");
     // whatever a person calls it since
     let renamed = "A = rda.annot; f = ida_name.get_name_ea(0xffffffffffffffff, '_exit'); b = A.baseline()\n\
-                   b['names'][f'{f:x}'] = A.crc('_exit'); A._save(b); ida_name.set_name(f, 'leaves')\n\
+                   b['names'][f'{f:x}'] = A.crc('_exit'); A.save(b); ida_name.set_name(f, 'leaves')\n\
                    rda.recover.noreturn.run(); rda.ida.is_noret(f)";
     assert_eq!(e.ok(&["py", renamed]).trim(), "true");
 }
@@ -329,7 +329,7 @@ fn passes_keep_a_persons_functions() {
     };
     // an open that ended between the first baseline and the end of its
     // passes' record, which has no functions: none is taken for removed
-    let cut = "A = rda.annot; n = rda.ida.functions; was = len(list(n())); A._save({'guessed': []}, A._BEFORE); A.settle()\n\
+    let cut = "A = rda.annot; n = rda.ida.functions; was = len(list(n())); A.save({'guessed': []}, A.BEFORE); A.settle()\n\
                [was, len(list(n()))]";
     assert_eq!(e.ok(&["-d", "table", "py", cut]).trim(), "[8,8]");
     // two removed side by side: the parts of theirs between stay as they are
@@ -396,7 +396,7 @@ fn passes_keep_a_persons_functions() {
     has(&e.ok("-d theirs fn get cold"), &["180001058"]);
     // nor on a later open, one after an older rda's too, which kept no list
     for list in ["", "b.pop('theirs'); "] {
-        let kept = format!("A = rda.annot; b = A.baseline(); {list}A._save(b); 'late' in b");
+        let kept = format!("A = rda.annot; b = A.baseline(); {list}A.save(b); 'late' in b");
         assert_eq!(e.ok(&["-d", "theirs", "py", &kept]).trim(), "true");
         upgraded("theirs", "theirs.i64");
         has(&e.ok("-d theirs fn get cold"), &["180001058"]);
@@ -2017,14 +2017,14 @@ fn a_stripped_library() {
         "{r:?}"
     );
     // two in the block of another's
-    let nested = "rda.decomp._compared(['if ( a == 7 )', '{', '  if ( b == 7 )', '    f();', \
+    let nested = "rda.cases._compared(['if ( a == 7 )', '{', '  if ( b == 7 )', '    f();', \
                   '  if ( c != 7 )', '    g();', '}', 'h(d == 7);'], 7)[:2]";
     assert_eq!(
         e.ok(&["py", nested]).split_whitespace().collect::<String>(),
         "[[[0,1,2,3,4,5,6],[7]],[0,2,4,7]]"
     );
     // a goto's label at column 0 ends no block; a condition may take lines
-    let long = "rda.decomp._compared(['if ( a == 7 )', '{', '  f();', 'LABEL_4:', '  g();', '}', \
+    let long = "rda.cases._compared(['if ( a == 7 )', '{', '  f();', 'LABEL_4:', '  g();', '}', \
                 'if ( b', '  || c != 7 )', '{', '  h();', '}', 'if ( d )', '{', '}', 'return 0;', 'LABEL_9:', \
                 'k();'], 7)[:2]";
     assert_eq!(

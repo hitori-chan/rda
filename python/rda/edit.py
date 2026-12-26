@@ -21,7 +21,7 @@ import ida_ua
 import ida_undo
 import ida_xref
 
-from . import ctx, decomp, err, fmt, hooks, ida, names, origin, target
+from . import ctx, decomp, err, fmt, hooks, ida, names, origin, printed, target
 from .cxx import mangle
 from .registry import command
 
@@ -212,7 +212,7 @@ def fn_create(args: dict) -> dict:
     """A function at each of `targets` (`end`: one's last address), one
     undo point, every target checked first (`funcs.make`: the highest
     first)."""
-    from . import before
+    from . import fact
     from .funcs import fn_row, make
 
     eas = list(dict.fromkeys(exact(t) for t in args["targets"]))
@@ -240,7 +240,7 @@ def fn_create(args: dict) -> dict:
     hooks.analyse()
     for ea in eas:
         if ea not in typed and ida.func_start(ea) == ea:
-            before.copied(ea)
+            fact.copied(ea)
     if len(eas) == 1:
         return {"data": fn_row(eas[0], full=True)}
     rows = [fn_row(ea, full=True) for ea in eas]
@@ -319,7 +319,7 @@ def _place(ea: int, kind: str) -> int:
         raise err.not_found(f"{fmt.addr(ea)} is in no function", f"a {kind} comment needs one")
     if kind == "func":
         return f
-    at = decomp.statement(decomp.decompile(f), ea)
+    at = printed.statement(decomp.decompile(f), ea)
     if at is None:
         raise err.not_found(
             f"no statement of {names.qualified(f)}'s decompiled C holds {fmt.addr(ea)}",

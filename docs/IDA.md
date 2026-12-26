@@ -46,7 +46,7 @@ here are in `python/rda/`.
     has a part.
   - The analysis makes a function at a call's target once: the kernel's
     node `0xFF00000000000023` has a 1 by the address then, and none is made
-    there again (`before._unmake`).
+    there again (`fact.unmake`).
   - `ev_undefine` (`IDP_Hooks`) tells of each item before it goes; of a
     switch, no event does.
 - **A stack frame made anew** (`frames.py`):

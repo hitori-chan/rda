@@ -26,7 +26,7 @@ from dataclasses import dataclass
 import ida_hexrays as hx
 import ida_xref
 
-from . import ctx, decomp, err, fmt, ida, names, refs, target
+from . import ctx, dec, decomp, err, fmt, ida, names, refs, target
 from .callargs import _bare, _constants, _vars
 from .registry import command
 
@@ -365,13 +365,13 @@ def fn_mem(args: dict) -> dict:
         return tree(args)
     out, done = [], 0
     several = (args.get("nth") or (1, len(args["targets"])))[1] > 1
-    for r, _, cf in decomp.each(args):
+    for r, _, cf in dec.each(args):
         done += 1
         if cf is None:
             out.append(r)
         else:
             out.extend({"function": r["name"], **row} if several else row for row in refs.table(cf))
-    return decomp.reply(out, args, done)
+    return dec.reply(out, args, done)
 
 
 def tree(args: dict) -> dict:

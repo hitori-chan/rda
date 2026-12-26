@@ -187,7 +187,7 @@ def _keeps_simd(f: int) -> bool:
 def _forget_guesses(functions: list[int]) -> None:
     """The prototypes Hex-Rays guessed for the callers of `functions`, and
     for theirs, before it knew these: it would keep to them."""
-    from . import before, imports
+    from . import fact, imports
 
     todo, seen = list(functions), set(functions)
     while todo:
@@ -195,7 +195,7 @@ def _forget_guesses(functions: list[int]) -> None:
         callers = {ida.func_start(x.frm) for x in ida.refs_to(f) if x.iscode}
         for c in {*callers, *imports.stubs_of(f)} - {None, *seen}:
             seen.add(c)
-            if before.guessed(c) or ida.is_thunk(c) and not ida_nalt.is_userti(c):
+            if fact.guessed(c) or ida.is_thunk(c) and not ida_nalt.is_userti(c):
                 ida_nalt.del_tinfo(c)
                 todo.append(c)
 

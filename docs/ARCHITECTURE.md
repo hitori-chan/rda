@@ -314,7 +314,7 @@ flowchart LR
 
 | Cache | Built by | Kept while |
 |---|---|---|
-| code index (`codeindex.py`): instruction text, operand values | the first `find insn` or `find const` | `text_revision()`, `insns_revision()`; on disk |
+| code index (`codeindex.py`, `operands.py`): instruction text, operand values | the first `find insn` or `find const` | `text_revision()`, `insns_revision()`; on disk |
 | text in memory (`rawtext.py`): runs of 4 or more printable characters | the first `find str` the defined strings don't answer | `bytes_revision()` |
 | C++ model (`cxx/model.py`) | the first use after a rename: 0.5 s | `revision()` |
 | virtual call sites | on open: 6.5 s on a kext | on disk, keyed by the package and the indirect branches |
@@ -401,7 +401,7 @@ decides:
 | is as the baseline has it | IDA's or rda's: left out |
 | was changed by IDA alone since, by the record (`origin.idas`) | IDA's: left out |
 | is a name another image's symbols give (`sym copy`, or a kernelcache's symbol at that address) | written, and no work |
-| is a type IDA guessed, a library's, or only declared (`annot._idas`) | IDA's: left out |
+| is a type IDA guessed, a library's, or only declared (`annot.idas`) | IDA's: left out |
 | changed in a database rda watched since IDA made it (`origin.seen`) | a person's work |
 | reads as IDA's: a comment naming a call's argument, a Go call's tuple | IDA's: left out |
 | is anything else | a person's work |
@@ -448,7 +448,7 @@ The baseline also tells a type someone applied from IDA's own
 
 Tags live in `$ rda tags`. `$ rda patches` has the patch journal, and for
 `patch rm` what was there before each patch and is otherwise since, item
-by item (`before.py`). The baseline, the journal and these notes are
+by item (`before.py`, `patchnotes.py`). The baseline, the journal and these notes are
 blobs: IDA cuts a netnode's other values at 1,024 bytes.
 
 ## Languages
@@ -462,8 +462,8 @@ the languages present, never a language's module.
 |---|---|---|---|---|
 | `passes` | `recover.passes()`, before `dispatch` | `virtual`, `types`, `calls` | | `go` |
 | `prepare(f)` | `decomp.decompile`, before Hex-Rays; what it returns runs after | | | parameters, the receiver |
-| `annotate(line)` | `decomp.lines` | | | durations |
-| `folds(lines)` | `decomp._units`, not with `--raw` | | | stack checks, atomics |
+| `annotate(line)` | `printed.lines` | | | durations |
+| `folds(lines)` | `dec._units`, not with `--raw` | | | stack checks, atomics |
 | `named(t)` | `xref to`, `find calls`, `cg callers`: a name no function has | | a selector's sends | |
 | `calls(f)` | `xref to`, `cg callers`: calls IDA has no reference for | | a method's sends | |
 | `leave_out(items)` | `xref to`, not with `--all` | | | Go's tables' references |
@@ -849,12 +849,18 @@ python/rda/        the package in IDA
   ida names target paths hooks keeper   IDA helpers, names, targets, cache paths, revisions, keeper lease and watch
   persist          long builds kept on disk past the process, by save
   worker guard     the record of what the process runs; the guard on ida-nexus's interrupts
-  info code decomp refs reftree funcs xrefs fields derefs addrs callargs ctext data layout
+  decomp printed   Hex-Rays: set up, its time, its caches; the C as lines of text
+  dec cases omitted   the dec command; --case; what of the code the C leaves out
+  info code refs reftree funcs xrefs fields derefs addrs callargs ctext data layout
   a64 micro        what a function accesses through addresses it computes, for addrs: from AArch64's instructions, from Hex-Rays' microcode
-  syms search codeindex rawtext   the read commands
+  syms search rawtext   more read commands
+  codeindex operands   the indexes find insn and find const search: instruction text, operand values
   edit ltypes lvars tags patch   the writes
-  before frames    what was there before a patch, for patch rm; stack frames, read and made anew
-  annot origin     the baseline, rda export; what IDA changed by itself since
+  asm              patch asm: instructions as llvm-mc takes them
+  before fact patchnotes later   for patch rm: what a patch changes around it as it is made, each such fact, the notes of them, what is read into the code later
+  frames           stack frames, read and made anew
+  annot origin     the baseline; what IDA changed by itself since
+  export           rda export: the commands that make what the baseline hasn't
   imports          another image's code as this database knows it: stubs, symbols, rda sym copy; a library's own stubs and GOT cells
   lang             what a language adds: the hooks commands call, the languages
   classes cxx/     C++: vtables, registrations, RTTI, sites, lineage, types; its passes (cxx/passes)
