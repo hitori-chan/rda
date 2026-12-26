@@ -853,7 +853,8 @@ fn busy_process() {
             &who,
         ],
     );
-    // a signal (`timeout`'s SIGTERM) stops one waiting as Ctrl-C does
+    // a signal (`timeout`'s SIGTERM, sent twice at once) stops one waiting
+    // as Ctrl-C does
     let w = e
         .cmd("fn ls main")
         .stdout(Stdio::null())
@@ -862,6 +863,9 @@ fn busy_process() {
         .unwrap();
     std::thread::sleep(std::time::Duration::from_secs(1));
     // SAFETY: kill takes a pid and a signal.
+    unsafe { libc::kill(libc::pid_t::try_from(w.id()).unwrap(), libc::SIGTERM) };
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    // SAFETY: as above.
     unsafe { libc::kill(libc::pid_t::try_from(w.id()).unwrap(), libc::SIGTERM) };
     let w = w.wait_with_output().unwrap();
     let err = String::from_utf8_lossy(&w.stderr);

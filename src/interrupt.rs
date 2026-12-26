@@ -2,23 +2,43 @@
 //! to stop (`/cancel_operation`); a second exits at once.
 
 use std::sync::Once;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-static REQUESTED: AtomicBool = AtomicBool::new(false);
+/// When the first signal came (`now_ms`); 0: none did.
+static FIRST: AtomicU64 = AtomicU64::new(0);
 static HANDLED: AtomicBool = AtomicBool::new(false);
 static INSTALL: Once = Once::new();
 
+/// Signals this close together are one: `timeout` signals its child, then
+/// the child's process group. Nobody presses Ctrl-C twice as fast.
+const ONE: u64 = 100;
+
+/// Milliseconds of the monotonic clock, never 0. Async-signal-safe.
+fn now_ms() -> u64 {
+    let mut t = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: clock_gettime fills a timespec of ours, and is async-signal-safe.
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &raw mut t) };
+    let ms = t.tv_sec * 1000 + t.tv_nsec / 1_000_000;
+    u64::try_from(ms).unwrap_or(0).max(1)
+}
+
 extern "C" fn on_signal(_: libc::c_int) {
-    if REQUESTED.swap(true, Ordering::SeqCst) {
+    let now = now_ms();
+    match FIRST.compare_exchange(0, now, Ordering::SeqCst, Ordering::SeqCst) {
+        Ok(_) => {}
+        Err(first) if now.saturating_sub(first) < ONE => {}
         // SAFETY: _exit is async-signal-safe.
-        unsafe { libc::_exit(130) };
+        Err(_) => unsafe { libc::_exit(130) },
     }
 }
 
 pub fn install() {
     INSTALL.call_once(|| {
         for sig in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
-            // SAFETY: the handler only touches an atomic and calls _exit.
+            // SAFETY: the handler only touches atomics, reads the clock and calls _exit.
             unsafe { libc::signal(sig, on_signal as *const () as libc::sighandler_t) };
         }
     });
@@ -28,7 +48,7 @@ pub fn install() {
 /// (`handled`): IDA calls are cancelled.
 #[must_use]
 pub fn requested() -> bool {
-    REQUESTED.load(Ordering::SeqCst) && !HANDLED.load(Ordering::SeqCst)
+    FIRST.load(Ordering::SeqCst) != 0 && !HANDLED.load(Ordering::SeqCst)
 }
 
 /// The command stops for the Ctrl-C: the IDA calls that end its work (the

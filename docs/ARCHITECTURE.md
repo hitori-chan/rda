@@ -778,6 +778,9 @@ Made on purpose; change them only with a reason.
 - **What several commands may write at once has one writer at a time**:
   a lock on the folder, and the file written whole beside it and
   renamed.
+- **Two signals within 0.1 s are one**: `timeout` signals its child, then
+  the child's process group, and the second made rda exit with its
+  operation still running in IDA.
 - **A build goes on in the background only once a command started it**,
   never at `open`: an index costs minutes, for searches most databases
   never get.
