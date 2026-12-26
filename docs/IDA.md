@@ -32,7 +32,7 @@ here are in `python/rda/`.
 - **Patches.** A byte patched back to its original value is no longer
   "patched". IDA's undo reverts netnode writes too.
 - **Code read again** (`patch.py`) loses more than its bytes, and
-  `before.py` gives that back:
+  `giveback.py` gives that back:
   - `del_items` takes the names and types that IDA gave by itself
     (`main`), and leaves people's.
   - An instruction that nothing decodes at a function's start stays until

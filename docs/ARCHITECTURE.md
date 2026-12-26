@@ -451,8 +451,9 @@ The baseline also tells a type someone applied from IDA's own
 
 Tags live in `$ rda tags`. `$ rda patches` has the patch journal, and for
 `patch rm` what was there before each patch and is otherwise since, item
-by item (`before.py`, `patchnotes.py`). The baseline, the journal and these notes are
-blobs: IDA cuts a netnode's other values at 1,024 bytes.
+by item (`before.py`, `giveback.py`, `patchnotes.py`). The baseline, the
+journal and these notes are blobs: IDA cuts a netnode's other values at
+1,024 bytes.
 
 ## Languages
 
@@ -860,7 +861,7 @@ python/rda/        the package in IDA
   codeindex operands   the indexes find insn and find const search: instruction text, operand values
   edit ltypes lvars tags patch   the writes
   asm              patch asm: instructions as llvm-mc takes them
-  before fact patchnotes later   for patch rm: what a patch changes around it as it is made, each such fact, the notes of them, what is read into the code later
+  before giveback fact patchnotes later   for patch rm: what a patch changes around it as it is made, and taken back; each such fact, the notes of them, what is read into the code later
   frames           stack frames, read and made anew
   annot origin     the baseline; what IDA changed by itself since
   export           rda export: the commands that make what the baseline hasn't

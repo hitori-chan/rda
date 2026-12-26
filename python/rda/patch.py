@@ -25,7 +25,7 @@ import ida_typeinf
 import ida_ua
 import ida_xref
 
-from . import before, ctx, err, fact, fmt, frames, hooks, ida, names, patchnotes, relocs
+from . import before, ctx, err, fact, fmt, frames, giveback, hooks, ida, names, patchnotes, relocs
 from .decomp import forget
 from .edit import exact, point
 from .registry import command
@@ -124,7 +124,8 @@ def _redo(ea: int, size: int, back: bool, noted: bool) -> None:
     near = {g for g in (f, *ida.functions(ea, end + 16), ida.func_start(after)) if g is not None}
     patches = [(at, at + len(now)) for at, _, now in runs()]
     in_c = {g: fact.in_c(g) for g in near}
-    there = patchnotes.now[0] = before.Before(ea, end, near, patches, back, noted)
+    of = ea, end, near, patches
+    there = patchnotes.now[0] = giveback.GiveBack(*of, noted) if back else before.Before(*of)
     with there, hooks.analysis():
         code = there.items(was) if back else []
         start = h = min([h, *(at for at, stop in code if at < h < stop)])  # the instruction the patch cut
