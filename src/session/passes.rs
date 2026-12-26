@@ -13,11 +13,11 @@ use crate::{interrupt, say};
 impl Session {
     /// The recovery passes still to run (`args`: `recover`'s), IDA's last
     /// analysis (a kernelcache's types methods when it runs idle), then
-    /// the passes' fixes to it (`final` alone: those). What the passes
-    /// found. `after`: the background process waited for, which ran them:
-    /// not again, if it was asked the same and came to its end. Those
-    /// SIGTERM stops go on in the background.
-    pub fn passes(&self, args: Json, after: Option<&crate::background::Job>) -> Result<Json> {
+    /// the passes' fixes to it (`final` alone: those). `after`: the
+    /// background process waited for, which ran them: not again, if it was
+    /// asked the same and came to its end. Those SIGTERM stops go on in the
+    /// background.
+    pub fn passes(&self, args: Json, after: Option<&crate::background::Job>) -> Result<()> {
         let mut args = args;
         if let Some(j) = after
             && (args["force"] != true || j.asked["force"] == true)
@@ -35,21 +35,19 @@ impl Session {
         r
     }
 
-    fn run_passes(&self, args: &Json) -> Result<Json> {
+    fn run_passes(&self, args: &Json) -> Result<()> {
         let limit = Some(self.opts.open_timeout);
-        let mut found = Json::Null;
         if args["final"] != true {
-            let data = self.call("recover", args.clone(), limit)?.value["data"].take();
-            found = data["recovered"].clone();
-            if data["ended"] == true || args["decline"] == true {
-                return Ok(found);
+            let r = self.call("recover", args.clone(), limit)?;
+            if r.value["data"]["ended"] == true || args["decline"] == true {
+                return Ok(());
             }
         }
         let last = json!({"final": true});
         last.clone_into(&mut self.at.borrow_mut());
         self.wait_analysis()?;
         self.call("recover", last, limit)?;
-        Ok(found)
+        Ok(())
     }
 
     /// The recovery passes a command's answer rests on, run as `rda open`

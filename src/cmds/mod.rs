@@ -101,36 +101,7 @@ fn inapplicable(c: &Commands) -> Result<()> {
 pub fn run(app: &App, sessions: &mut Sessions) -> Result<String> {
     inapplicable(&app.cli.command)?;
     match &app.cli.command {
-        Commands::Open {
-            file,
-            kext,
-            image,
-            arch,
-            processor,
-            base,
-            btf,
-            name,
-            no_alias,
-            no_recover,
-            recover,
-            fresh,
-        } => open::open(
-            app,
-            file.as_deref(),
-            kext,
-            image,
-            arch.as_deref(),
-            &open::raw_switches(processor.as_deref(), *base),
-            btf.as_deref(),
-            match (name, no_alias) {
-                (Some(n), _) => open::Alias::Named(n),
-                (None, true) => open::Alias::Unrecorded,
-                (None, false) => open::Alias::Auto,
-            },
-            *no_recover,
-            *recover,
-            *fresh,
-        ),
+        Commands::Open(a) => open::open(app, a),
         Commands::Info { strings, fields } => {
             let s = sessions.get(app)?;
             let r = s.call("info", serde_json::json!({"strings": strings}), None)?;

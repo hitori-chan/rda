@@ -35,47 +35,7 @@ fn paragraph(s: &str) -> Result<u64, String> {
 #[derive(Subcommand, Debug)]
 pub enum Commands {
     /// Open a binary, a kernelcache, a dyld shared cache or an .i64
-    Open {
-        /// A binary (its database goes to rda's store), an .i64, a kernelcache, a dyld shared
-        /// cache's top-level file, or an alias of .rda.toml [default: -d's database, else the
-        /// workspace's default]
-        #[arg(value_name = "FILE")]
-        file: Option<PathBuf>,
-        /// A kernelcache's kext to load with the kernel and the kexts it links against
-        #[arg(long, value_name = "BUNDLE")]
-        kext: Vec<String>,
-        /// A dyld shared cache's image to load (an install path, or its last part: BiometricSupport)
-        #[arg(long, value_name = "IMAGE", conflicts_with = "kext")]
-        image: Vec<String>,
-        /// A fat Mach-O's slice to open (arm64, x86_64, …; IDA takes the first unasked)
-        #[arg(long, value_name = "ARCH", conflicts_with_all = ["kext", "image"])]
-        arch: Option<String>,
-        /// A raw image's processor, as IDA names it (arm:ARMv7-M, mipsb, ppc; `ida -p`)
-        #[arg(long, value_name = "NAME", conflicts_with_all = ["kext", "image", "arch"])]
-        processor: Option<String>,
-        /// The address a raw image is loaded at [default: 0]
-        #[arg(long, value_name = "ADDR", value_parser = paragraph, conflicts_with_all = ["kext", "image", "arch"])]
-        base: Option<u64>,
-        /// A Linux module's kernel, whose types its own go with: the vmlinux it was built with, or
-        /// /sys/kernel/btf/vmlinux [default: the running or an installed kernel of its release]
-        #[arg(long, value_name = "VMLINUX", conflicts_with_all = ["kext", "image", "arch", "no_recover"])]
-        btf: Option<PathBuf>,
-        /// Alias in .rda.toml [default: the file's name, or the kext's or image's]
-        #[arg(long, value_name = "ALIAS")]
-        name: Option<String>,
-        /// Leave .rda.toml alone: no alias, no default; -d names it by its path
-        #[arg(long, conflicts_with = "name")]
-        no_alias: bool,
-        /// Skip the recovery passes (plain IDA)
-        #[arg(long)]
-        no_recover: bool,
-        /// Run the recovery passes again
-        #[arg(long, conflicts_with = "no_recover")]
-        recover: bool,
-        /// Build the database again from the input, the old one moved aside (a damaged save)
-        #[arg(long)]
-        fresh: bool,
-    },
+    Open(OpenArgs),
     /// Show the database summary
     Info {
         /// Count defined strings too
@@ -267,6 +227,49 @@ pub enum Commands {
         #[arg(value_name = "TOPIC")]
         topic: Vec<String>,
     },
+}
+
+#[derive(Args, Debug)]
+pub struct OpenArgs {
+    /// A binary (its database goes to rda's store), an .i64, a kernelcache, a dyld shared
+    /// cache's top-level file, or an alias of .rda.toml [default: -d's database, else the
+    /// workspace's default]
+    #[arg(value_name = "FILE")]
+    pub file: Option<PathBuf>,
+    /// A kernelcache's kext to load with the kernel and the kexts it links against
+    #[arg(long, value_name = "BUNDLE")]
+    pub kext: Vec<String>,
+    /// A dyld shared cache's image to load (an install path, or its last part: BiometricSupport)
+    #[arg(long, value_name = "IMAGE", conflicts_with = "kext")]
+    pub image: Vec<String>,
+    /// A fat Mach-O's slice to open (arm64, x86_64, …; IDA takes the first unasked)
+    #[arg(long, value_name = "ARCH", conflicts_with_all = ["kext", "image"])]
+    pub arch: Option<String>,
+    /// A raw image's processor, as IDA names it (arm:ARMv7-M, mipsb, ppc; `ida -p`)
+    #[arg(long, value_name = "NAME", conflicts_with_all = ["kext", "image", "arch"])]
+    pub processor: Option<String>,
+    /// The address a raw image is loaded at [default: 0]
+    #[arg(long, value_name = "ADDR", value_parser = paragraph, conflicts_with_all = ["kext", "image", "arch"])]
+    pub base: Option<u64>,
+    /// A Linux module's kernel, whose types its own go with: the vmlinux it was built with, or
+    /// /sys/kernel/btf/vmlinux [default: the running or an installed kernel of its release]
+    #[arg(long, value_name = "VMLINUX", conflicts_with_all = ["kext", "image", "arch", "no_recover"])]
+    pub btf: Option<PathBuf>,
+    /// Alias in .rda.toml [default: the file's name, or the kext's or image's]
+    #[arg(long, value_name = "ALIAS")]
+    pub name: Option<String>,
+    /// Leave .rda.toml alone: no alias, no default; -d names it by its path
+    #[arg(long, conflicts_with = "name")]
+    pub no_alias: bool,
+    /// Skip the recovery passes (plain IDA)
+    #[arg(long)]
+    pub no_recover: bool,
+    /// Run the recovery passes again
+    #[arg(long, conflicts_with = "no_recover")]
+    pub recover: bool,
+    /// Build the database again from the input, the old one moved aside (a damaged save)
+    #[arg(long)]
+    pub fresh: bool,
 }
 
 #[derive(Args, Debug)]

@@ -3,8 +3,9 @@
 use std::path::Path;
 use std::time::SystemTime;
 
+use super::aliases::remember;
 use super::claim::not_held;
-use super::{map_path, remember, saved_at, still_free, work_in};
+use super::{map_path, saved_at, still_free, work_in};
 use crate::app::App;
 use crate::cmds::message;
 use crate::error::{Error, Result};
