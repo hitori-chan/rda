@@ -75,7 +75,8 @@ PASSES = [  # rda's own: name, version, what it does (progress), the pass; the l
     ("btf", 1, "a Linux kernel's types", linuxtypes.run),
     # 2: not in a kernelcache's headers and strings; 3: a dyld cache's; 4: read in bulk (the same)
     ("pointers", 4, "pointers", pointers.run),
-    ("uncalled", 1, "functions nothing calls", uncalled.run),
+    # 2: two shared parts in one function
+    ("uncalled", 2, "functions nothing calls", uncalled.run),
     # 2: `double` before the `...`; AArch64 with SIMD registers; behind `uncalled`
     ("variadic", 2, "functions with a variable number of arguments", variadic.run),
     ("imports", 1, "other images' addresses", pointers.imports),

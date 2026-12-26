@@ -41,7 +41,7 @@ def run() -> dict:
     parts = [(ea, end) for ea, end in parts if ida.func_start(ea) not in annot.functions()[0]]
     for ea, _ in parts:
         c = ida_funcs.get_fchunk(ea)
-        if c.start_ea != ea:  # right behind one that jumps to it
+        if c is not None and c.start_ea != ea:  # right behind one that jumps to it; None: cut off with one before it
             f = ida.func_start(ea)
             ida_funcs.set_func_end(c.start_ea, before(c.start_ea, ea))
             ida_funcs.reanalyze_function_ea(f)

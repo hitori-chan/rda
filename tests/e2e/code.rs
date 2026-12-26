@@ -192,6 +192,25 @@ fn a_librarys_function_keeps_its_mark() {
     assert_eq!(e.ok(&["py", renamed]).trim(), "true");
 }
 
+/// Two functions end with a jump to either of two more, and those lie right
+/// behind the first: IDA has all of it as one.
+#[test]
+fn two_shared_tails() {
+    let e = Env::new(&["tails"]);
+    e.ok("open tails");
+    assert_eq!(
+        col(&e.rows("fn ls"), "address size"),
+        [
+            "00201200 11",
+            "00201210 4",
+            "00201220 19",
+            "00201233 4",
+            "00201237 4",
+            "00201300 27"
+        ]
+    );
+}
+
 /// Where functions end, which the unwind table says and IDA doesn't know: at
 /// a call of an import that never returns (not one with a trap after it, nor
 /// one that returns to other code, or by its library's declaration), at
