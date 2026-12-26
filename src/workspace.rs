@@ -205,7 +205,7 @@ impl Workspace {
     pub fn alias_file(&self, cwd: &Path) -> PathBuf {
         let dir = self.dir.as_deref().unwrap_or(cwd);
         let local = dir.join(LOCAL);
-        if local.is_file() || crate::git::tracks(&dir.join(FILE)) {
+        if local.is_file() || rda_common::git::tracks(&dir.join(FILE)) {
             local
         } else {
             dir.join(FILE)
@@ -378,7 +378,7 @@ pub fn remove(file: &Path, alias: &str) -> Result<bool> {
         db.remove("default");
     }
     if had || was_default {
-        if db.is_empty() && only_db(&doc) && !crate::git::tracks(file) {
+        if db.is_empty() && only_db(&doc) && !rda_common::git::tracks(file) {
             // it held the aliases alone: nothing is left to keep
             std::fs::remove_file(file)
                 .map_err(|e| Error::Config(format!("{}: {e}", file.display())))?;
@@ -710,20 +710,19 @@ replace = "lock(&$l);"
             );
         };
         let ws = || Workspace::load(find(d.path())).unwrap();
-        let none = |_: &Path| ignore::gitignore::Gitignore::empty(); // the user's list
         // no workspace, then an untracked one: .rda.toml
         assert_eq!(ws().alias_file(d.path()), d.path().join(FILE));
         std::fs::write(d.path().join(FILE), "limit = 5\n").unwrap();
         git(&["init", "-q"]);
         assert_eq!(ws().alias_file(d.path()), d.path().join(FILE));
-        assert!(!crate::git::tracks(&d.path().join(FILE)));
+        assert!(!rda_common::git::tracks(&d.path().join(FILE)));
         // tracked: .rda.local.toml, ignored or not
         git(&["add", FILE]);
-        assert!(crate::git::tracks(&d.path().join(FILE)));
+        assert!(rda_common::git::tracks(&d.path().join(FILE)));
         assert_eq!(ws().alias_file(d.path()), d.path().join(LOCAL));
-        assert!(!crate::git::ignored(&d.path().join(LOCAL), none));
+        assert!(!rda_common::git::ignored(&d.path().join(LOCAL), None));
         std::fs::write(d.path().join(".gitignore"), ".rda.local.toml\n").unwrap();
-        assert!(crate::git::ignored(&d.path().join(LOCAL), none));
+        assert!(rda_common::git::ignored(&d.path().join(LOCAL), None));
         // one that exists takes them, tracked or not
         git(&["rm", "-q", "--cached", FILE]);
         std::fs::write(d.path().join(LOCAL), "").unwrap();

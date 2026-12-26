@@ -103,16 +103,11 @@ fn halfway<T: PartialEq>(a: &[T], b: &[T], [ahead, back]: &mut [Vec<usize>; 2]) 
     }
 }
 
-/// `a` → `b` as a unified diff with `context` lines around each change
-/// (empty when equal).
+/// The hunks of a unified diff, line by line, with `context` lines around
+/// each change (none when equal). `ops` is `diff(a, b)`.
 #[must_use]
-pub fn unified(a: &[&str], b: &[&str], name_a: &str, name_b: &str, context: usize) -> String {
-    use std::fmt::Write;
-    let ops = diff(a, b);
-    if ops.iter().all(|o| matches!(o, Op::Same(..))) {
-        return String::new();
-    }
-    let mut out = format!("--- {name_a}\n+++ {name_b}\n");
+pub fn hunks(a: &[&str], b: &[&str], ops: &[Op], context: usize) -> Vec<String> {
+    let mut out = Vec::new();
     let changed: Vec<usize> = ops
         .iter()
         .enumerate()
@@ -142,19 +137,16 @@ pub fn unified(a: &[&str], b: &[&str], name_a: &str, name_b: &str, context: usiz
         let na = hunk.iter().filter(|o| !matches!(o, Op::Add(_))).count();
         let nb = hunk.iter().filter(|o| !matches!(o, Op::Del(_))).count();
         // a side with no line in the hunk is named by the line before it
-        let _ = writeln!(
-            out,
+        out.push(format!(
             "@@ -{},{na} +{},{nb} @@",
             a0.unwrap_or(a.len()) + usize::from(na > 0),
             b0.unwrap_or(b.len()) + usize::from(nb > 0)
-        );
-        for o in hunk {
-            let _ = match *o {
-                Op::Same(x, _) => writeln!(out, " {}", a[x]),
-                Op::Del(x) => writeln!(out, "-{}", a[x]),
-                Op::Add(y) => writeln!(out, "+{}", b[y]),
-            };
-        }
+        ));
+        out.extend(hunk.iter().map(|o| match *o {
+            Op::Same(x, _) => format!(" {}", a[x]),
+            Op::Del(x) => format!("-{}", a[x]),
+            Op::Add(y) => format!("+{}", b[y]),
+        }));
         i += 1;
     }
     out
@@ -255,6 +247,35 @@ mod tests {
         assert_eq!(diff(&[], &["x"]), [Op::Add(0)]);
     }
 
+    fn of(a: &str, b: &str, context: usize) -> Vec<String> {
+        let (a, b): (Vec<&str>, Vec<&str>) = (a.lines().collect(), b.lines().collect());
+        hunks(&a, &b, &diff(&a, &b), context)
+    }
+
+    #[test]
+    fn hunks_with_context() {
+        let a: String = (1..=20).map(|i| format!("l{i}\n")).collect();
+        let b = a.replace("l5\n", "L5\n").replace("l18\n", "");
+        let h = of(&a, &b, 2);
+        assert_eq!(
+            h[..7],
+            ["@@ -3,5 +3,5 @@", " l3", " l4", "-l5", "+L5", " l6", " l7"]
+        );
+        assert_eq!(
+            h[7..],
+            ["@@ -16,5 +16,4 @@", " l16", " l17", "-l18", " l19", " l20"]
+        );
+        assert!(of("a\nb", "a\nb", 3).is_empty());
+    }
+
+    #[test]
+    fn a_side_with_no_lines_names_the_line_before() {
+        // as GNU diff -U 0
+        assert_eq!(of("a\nb", "a\nx\nb", 0), ["@@ -1,0 +2,1 @@", "+x"]);
+        assert_eq!(of("a\nx\nb", "a\nb", 0), ["@@ -2,1 +1,0 @@", "-x"]);
+        assert_eq!(of("", "x", 3), ["@@ -0,0 +1,1 @@", "+x"]);
+    }
+
     /// The most memory this process has had, in MiB.
     fn peak() -> u64 {
         let status = std::fs::read_to_string("/proc/self/status").unwrap();
@@ -269,36 +290,12 @@ mod tests {
         let b: Vec<u32> = (4000..8000).collect();
         let before = peak();
         assert_eq!(diff(&a, &b).len(), 8000);
-        // each round's frontier kept would be 488 MiB
-        assert!(peak() - before < 250, "{before} MiB, then {}", peak());
-    }
-
-    #[test]
-    fn unified_hunks() {
-        let a: Vec<String> = (1..=20).map(|i| format!("l{i}")).collect();
-        let mut b = a.clone();
-        b[2] = "changed".into();
-        b.insert(15, "added".into());
-        let (a, b): (Vec<&str>, Vec<&str>) = (
-            a.iter().map(String::as_str).collect(),
-            b.iter().map(String::as_str).collect(),
-        );
-        let u = unified(&a, &b, "a", "b", 2);
-        assert_eq!(u.matches("@@").count(), 4, "two hunks: {u}");
+        // each round's frontier kept would be 488 MiB; the kernel's count is
+        // a rough one, and may even fall
+        let after = peak();
         assert!(
-            u.contains("@@ -1,5 +1,5 @@\n l1\n l2\n-l3\n+changed\n l4\n l5\n"),
-            "{u}"
+            after.saturating_sub(before) < 250,
+            "{before} MiB, then {after}"
         );
-        assert!(u.contains("+added"), "{u}");
-        assert_eq!(unified(&a, &a, "a", "b", 3), "");
-    }
-
-    #[test]
-    fn a_side_with_no_lines_names_the_line_before() {
-        // as GNU diff -U 0
-        let d = unified(&["a", "b"], &["a", "x", "b"], "A", "B", 0);
-        assert!(d.contains("@@ -1,0 +2,1 @@"), "{d}");
-        let d = unified(&["a", "x", "b"], &["a", "b"], "A", "B", 0);
-        assert!(d.contains("@@ -2,1 +1,0 @@"), "{d}");
     }
 }

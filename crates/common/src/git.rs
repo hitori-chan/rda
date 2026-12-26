@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ignore::Match;
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use ignore::gitignore::{Gitignore, GitignoreBuilder, gitconfig_excludes_path};
 
 /// No index is larger (Chromium's has 50 MB).
 const LARGEST: u64 = 1 << 30;
@@ -123,11 +123,11 @@ fn holds<'a>(index: &'a [u8], path: &[u8], hash: usize) -> Option<(bool, &'a [u8
 /// be ignored.
 #[must_use]
 pub fn ignores(file: &Path) -> bool {
-    ignored(file, |root| GitignoreBuilder::new(root).build_global().0)
+    ignored(file, gitconfig_excludes_path().as_deref())
 }
 
 /// `ignores`, with the user's list.
-pub(crate) fn ignored(file: &Path, own: impl FnOnce(&Path) -> Gitignore) -> bool {
+pub fn ignored(file: &Path, own: Option<&Path>) -> bool {
     let Some((root, git)) = file.parent().and_then(repository) else {
         return true;
     };
@@ -141,7 +141,8 @@ pub(crate) fn ignored(file: &Path, own: impl FnOnce(&Path) -> Gitignore) -> bool
     };
     let mut on_the_way: Vec<_> = file.ancestors().take_while(|d| *d != root).collect();
     on_the_way.reverse();
-    let mut lists: Vec<_> = [own(root)]
+    let mut lists: Vec<_> = own
+        .and_then(|own| list(root, own))
         .into_iter()
         .chain(list(root, &common(&git).join("info/exclude")))
         .chain(list(root, &root.join(".gitignore")))
@@ -205,19 +206,19 @@ mod tests {
         for setup in [
             &[][..],
             &["update-index", "--index-version", "4"],
-            &["update-index", "--skip-worktree", "a/.rda.toml"], // version 3
+            &["update-index", "--skip-worktree", "a/.tool.toml"], // version 3
             &["update-index", "--split-index"],
         ] {
             for format in ["sha1", "sha256"] {
                 let d = tempfile::tempdir().unwrap();
                 let of = |f: &str| tracks(&d.path().join(f));
-                assert!(!of("a/.rda.toml"));
+                assert!(!of("a/.tool.toml"));
                 git(d.path(), &["init", "-q", "--object-format", format]);
-                assert!(!of("a/.rda.toml"), "no index yet");
+                assert!(!of("a/.tool.toml"), "no index yet");
                 for f in [
                     ".gitignore",
-                    "a/.rda",
-                    "a/.rda.toml",
+                    "a/.tool",
+                    "a/.tool.toml",
                     "a/b/c",
                     "a/b/long name",
                     "z",
@@ -233,15 +234,15 @@ mod tests {
                 fs::write(d.path().join("a/new"), "").unwrap();
                 for f in [
                     ".gitignore",
-                    "a/.rda",
-                    "a/.rda.toml",
+                    "a/.tool",
+                    "a/.tool.toml",
                     "a/b/c",
                     "a/b/long name",
                     "z",
                 ] {
                     assert!(of(f), "{f} {format} {setup:?}");
                 }
-                for f in ["a/new", "a/b", "a/.rda.tom", ".rda.toml", "a/z"] {
+                for f in ["a/new", "a/b", "a/.tool.tom", ".tool.toml", "a/z"] {
                     assert!(!of(f), "{f} {format} {setup:?}");
                 }
                 // a linked worktree has its own index
@@ -249,10 +250,10 @@ mod tests {
                 let w = tempfile::tempdir().unwrap();
                 let w = w.path().join("w");
                 git(d.path(), &["worktree", "add", "-q", w.to_str().unwrap()]);
-                assert!(tracks(&w.join("a/.rda.toml")), "{format} {setup:?}");
-                git(&w, &["rm", "-q", "--cached", "--sparse", "a/.rda.toml"]);
-                assert!(!tracks(&w.join("a/.rda.toml")), "{format} {setup:?}");
-                assert!(of("a/.rda.toml"));
+                assert!(tracks(&w.join("a/.tool.toml")), "{format} {setup:?}");
+                git(&w, &["rm", "-q", "--cached", "--sparse", "a/.tool.toml"]);
+                assert!(!tracks(&w.join("a/.tool.toml")), "{format} {setup:?}");
+                assert!(of("a/.tool.toml"));
             }
         }
     }
@@ -263,14 +264,8 @@ mod tests {
         let sub = d.path().join("a/b");
         fs::create_dir_all(&sub).unwrap();
         let f = sub.join(".x.local");
-        let said = |own: &str| {
-            ignored(&f, |root| {
-                let mut list = GitignoreBuilder::new(root);
-                list.add_line(None, own).unwrap();
-                list.build().unwrap()
-            })
-        };
-        assert!(said(""), "no repository");
+        let said = || ignored(&f, Some(&d.path().join(".git/own")));
+        assert!(said(), "no repository");
         git(d.path(), &["init", "-q"]);
         fs::create_dir(sub.join(".git")).unwrap(); // no repository of its own
         // the list at the top, the one in a, .git/info/exclude, the user's
@@ -300,10 +295,15 @@ mod tests {
             ["b/", "!b/", "", ""],
             ["", "", "a/b", "!.x.local"],
             ["a/*\n!a/b/", "", "", ""],
-            [".x.{local,x}", "", "", ""],
-            [".x.[{l]ocal", "", "", ""],
-            [".x.[l-{]ocal", "", "", ""],
+            [".{x,y}.local", "", "", ""], // to the crate, one of the two
+            [".x.{local}", "", "", ""],
+            ["", "", "", ".{x,y}.local"],
+            [".x.[a-{]ocal", "", "", ""], // in a class it is one to both
+            [".x.[{l}]ocal", "", "", ""],
+            [".x.[!{]ocal", "", "", ""],
             [".x.[]{l]ocal", "", "", ""],
+            [".x.\\[{l}]ocal", "", "", ""],
+            [".[x]{.}local", "", "", ""],
         ] {
             fs::write(d.path().join(".gitignore"), lists[0]).unwrap();
             fs::write(d.path().join("a/.gitignore"), lists[1]).unwrap();
@@ -316,7 +316,7 @@ mod tests {
                 .args(["-c", "core.excludesFile=.git/own", "check-ignore", "-q"])
                 .arg(&f)
                 .status();
-            assert_eq!(said(lists[3]), git.unwrap().success(), "{lists:?}");
+            assert_eq!(said(), git.unwrap().success(), "{lists:?}");
         }
     }
 

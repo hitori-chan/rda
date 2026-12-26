@@ -17,7 +17,7 @@ use crate::hex;
 use crate::kcdiff::{self, Cache, Change, Compared, Function};
 use crate::session::{self, Session};
 use crate::store::{self, Db};
-use crate::textdiff;
+use rda_common::textdiff;
 
 pub fn run(app: &App, sessions: &mut Sessions, c: &DiffCmd) -> Result<String> {
     match c {
@@ -193,16 +193,13 @@ fn diff_fn(
             }),
         );
     }
-    let out = textdiff::unified(
-        &a.lines().collect::<Vec<_>>(),
-        &b.lines().collect::<Vec<_>>(),
-        &label(&here, &name_a),
-        &label(&there, &name_b),
-        context,
-    );
-    if out.is_empty() {
+    let (a, b): (Vec<&str>, Vec<&str>) = (a.lines().collect(), b.lines().collect());
+    let hunks = textdiff::hunks(&a, &b, &textdiff::diff(&a, &b), context);
+    if hunks.is_empty() {
         return Ok("no difference\n".into()); // text, as a diff is
     }
+    let (from, to) = (label(&here, &name_a), label(&there, &name_b));
+    let out = format!("--- {from}\n+++ {to}\n{}\n", hunks.join("\n"));
     Ok(session::printable(&out)) // a comment in the C may be the binary's text
 }
 
@@ -955,7 +952,7 @@ fn one_sided(
     let Some(f) = q.filter().filter(|_| a.is_empty() != b.is_empty()) else {
         return Ok(());
     };
-    let f = crate::filter::Filter::parse(&f)?;
+    let f = rda_common::filter::Filter::parse(&f)?;
     if !f.fields().contains(&"image") {
         return Ok(());
     }
@@ -989,7 +986,7 @@ fn one_sided(
 fn scope(here: &Db, there: &Db, q: &QueryOpts) -> Vec<String> {
     let filter = q
         .filter()
-        .and_then(|f| crate::filter::Filter::parse(&f).ok());
+        .and_then(|f| rda_common::filter::Filter::parse(&f).ok());
     match filter {
         Some(f) if f.fields().contains(&"image") => f.required("image").into_iter().collect(),
         _ => matches::opened(here, there),

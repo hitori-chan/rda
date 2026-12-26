@@ -43,11 +43,8 @@ pub enum Error {
     #[error("{0}")]
     Remote(Remote),
 
-    #[error("bad filter expression: {0}")]
-    FilterParse(String),
-
-    #[error("invalid filter: {0}")]
-    FilterInvalid(String),
+    #[error(transparent)]
+    Filter(#[from] rda_common::filter::Error),
 
     /// An option or argument that cannot apply (exit status 2).
     #[error("{0}")]
@@ -99,10 +96,7 @@ impl Error {
     #[must_use]
     pub fn exit_code(&self) -> i32 {
         match self {
-            Error::FilterParse(_)
-            | Error::FilterInvalid(_)
-            | Error::Usage(_)
-            | Error::Format(_) => exitcode::USAGE,
+            Error::Filter(_) | Error::Usage(_) | Error::Format(_) => exitcode::USAGE,
             Error::Remote(r) if r.code == "bad_args" => exitcode::USAGE,
             Error::Remote(r) if r.code == "cancelled" => exitcode::INTERRUPTED,
             Error::NoIda(_) => exitcode::NO_IDA,

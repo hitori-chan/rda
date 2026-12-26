@@ -5,8 +5,9 @@ use std::fmt;
 
 use regex::Regex;
 
-use super::{Expr, Field, Means, Op, Operand, Place, Test, Text, all_digits, compile, in_word};
-use crate::error::{Error, Result};
+use super::{
+    Error, Expr, Field, Means, Op, Operand, Place, Result, Test, Text, all_digits, compile, in_word,
+};
 
 /// A piece of an expression.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -86,7 +87,7 @@ fn unquoted(s: &str) -> &str {
 
 /// A `FilterParse` error at an offset.
 fn parse_error(at: usize, message: impl fmt::Display) -> Error {
-    Error::FilterParse(format!("{message} (at offset {at})"))
+    Error::Parse(format!("{message} (at offset {at})"))
 }
 
 /// The error for a token where another belongs: `message`, or what is wrong
@@ -94,9 +95,9 @@ fn parse_error(at: usize, message: impl fmt::Display) -> Error {
 fn wrong((at, token): (usize, Token), message: fmt::Arguments) -> Error {
     match token {
         Token::Unclosed(q) => {
-            Error::FilterParse(format!("unterminated {q}string{q} starting at offset {at}"))
+            Error::Parse(format!("unterminated {q}string{q} starting at offset {at}"))
         }
-        Token::Stray(c) => Error::FilterParse(format!(
+        Token::Stray(c) => Error::Parse(format!(
             "unexpected character '{c}' at offset {at} (quote values with special characters)"
         )),
         _ => parse_error(at, message),
@@ -421,7 +422,7 @@ impl<'a> Parser<'a> {
             '(' | '[' | '{' | '*' | '+' | '?' | '\\' => format!("{regex}; {quote}"),
             _ => format!("{quote}; {regex}"),
         };
-        Some(Error::FilterParse(format!(
+        Some(Error::Parse(format!(
             "unexpected character '{c}' at offset {at}: {hint}"
         )))
     }
@@ -758,7 +759,7 @@ mod tests {
             ),
         ] {
             match Filter::parse(f) {
-                Err(Error::FilterParse(e)) => assert_eq!(e, want, "{f}"),
+                Err(Error::Parse(e)) => assert_eq!(e, want, "{f}"),
                 other => panic!("{f}: {other:?}"),
             }
         }

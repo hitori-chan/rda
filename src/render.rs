@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
+use rda_common::filter::is_blank;
 use serde_json::Value as Json;
 
 use crate::error::{Error, Result};
@@ -151,17 +152,6 @@ fn json_str(v: &Json) -> String {
             format!("[{}]", items.join(", "))
         }
         other => other.to_string(),
-    }
-}
-
-/// Nothing worth a cell.
-pub(crate) fn is_blank(v: &Json) -> bool {
-    match v {
-        Json::Null => true,
-        Json::String(s) => s.is_empty(),
-        Json::Array(a) => a.is_empty(),
-        Json::Object(m) => m.is_empty(),
-        _ => false,
     }
 }
 

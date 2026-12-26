@@ -641,7 +641,7 @@ pub fn find(app: &App, s: &Session, c: &FindCmd) -> Result<String> {
 /// them too takes a search three times as long.
 fn opened_images(images: &[String], filter: Option<&str>) -> Vec<String> {
     let names_image = filter
-        .and_then(|f| crate::filter::Filter::parse(f).ok())
+        .and_then(|f| rda_common::filter::Filter::parse(f).ok())
         .is_some_and(|f| f.fields().contains(&"image"));
     if names_image {
         return Vec::new();

@@ -618,7 +618,7 @@ kernelcaches differ in is read from their files.
 |---|---|
 | `diff prog` | each side's IDA writes its fingerprint (`builds.py`), and `rda_common::matching` matches them |
 | `diff addr` | the function's match; the instructions paired inside it, or the nearest before; else the symbol, or what matched code refers to |
-| `diff fn` | the decompiled C of both sides, through rda's Myers diff (`textdiff.rs`) |
+| `diff fn` | the decompiled C of both sides, through a Myers diff (`rda_common::textdiff`) |
 | `diff data` | bytes compared in Rust |
 | `diff images` | the two kernelcache files, read in Rust (`kcdiff.rs`): no IDA |
 
@@ -822,23 +822,25 @@ src/pkg.rs         the embedded package, written once by content hash
 src/store.rs       where databases live; input hashes; crash leftovers, replaced databases; when each was used; the workspaces used
 src/idacheck.rs    whether IDA can open a save: opened apart by idalib, IDA's log
 src/workspace.rs   .rda.toml, .rda.local.toml
-src/git.rs         what a repository tracks and ignores, read from its files: git isn't run
 src/config.rs      settings: RDA_<KEY>, .rda.local.toml, .rda.toml, config.toml
 src/kc.rs          kernelcaches: fileset entries, prelink plist, kext sets
 src/kcdiff.rs      two kernelcaches compared by image, from the files (diff images)
 src/dsc.rs         dyld shared caches: the images in the header, the subcaches
 src/fat.rs         fat Mach-O files: their slices, one taken out (open --arch)
 src/plan.rs        what IDA fetches against what the CLI filters, sorts, pages
-src/filter.rs      the filter language: rows tested, what IDA can apply of it; its parser (filter/parse)
 src/render.rs      output formats, key-value view, hexdump, addr view, tree
-src/textdiff.rs    Myers diff (linear space), unified text
 src/hex.rs         bytes as hex text, and back
 src/background.rs  builds that go on after their command: jobs, status, stop
 src/worker.rs      what an IDA process runs, from its record and /proc; busy or stuck; pidfd signals
 src/room.rs        idle IDA processes closed early for one more, when memory is short
 src/cmds/          handlers: open, read, write, exported (export's guard), images (whose an import's name is), diff, matches (two builds' functions paired, and kept), tools, gui, help, prune
 build.rs           embeds python/rda and hashes it
-crates/common/     what rda and gd share: matching, two builds' functions matched
+crates/common/     what rda and gd share (`rda_common`), with nothing of IDA in it
+  matching/        two builds' functions matched, from a fingerprint of each (`fingerprint.rs`)
+  filter/          the filter language: rows tested, and what of it IDA can apply
+  textdiff.rs      Myers diff (linear space), a unified diff's hunks
+  git.rs           what a repository tracks and ignores, read from its files: git isn't run
+  fat.rs           a fat Mach-O's slices
 
 python/rda/        the package in IDA
   __init__         call(): dispatch, notes, pending passes

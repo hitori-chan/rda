@@ -477,7 +477,7 @@ impl List<'_> {
         }
         if first
             && shown == 0
-            && let Some(Ok(f)) = q.filter().as_deref().map(crate::filter::Filter::parse)
+            && let Some(Ok(f)) = q.filter().as_deref().map(rda_common::filter::Filter::parse)
         {
             for (f, p) in f.texts().into_iter().filter(|(_, p)| regex_like(p)) {
                 session::note(

@@ -17,8 +17,6 @@ pub mod config;
 pub mod dsc;
 pub mod error;
 pub mod fat;
-pub mod filter;
-pub mod git;
 pub mod hex;
 pub mod idacheck;
 pub mod interrupt;
@@ -31,7 +29,6 @@ pub mod render;
 pub mod room;
 pub mod session;
 pub mod store;
-pub mod textdiff;
 pub mod worker;
 pub mod workspace;
 

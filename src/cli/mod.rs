@@ -144,7 +144,7 @@ mod tests {
             panic!("not fn ls");
         };
         assert_eq!(q.filter().as_deref(), Some("(size > 10) AND (name ~ x)"));
-        let f = crate::filter::Filter::parse(&q.filter().unwrap()).unwrap();
+        let f = rda_common::filter::Filter::parse(&q.filter().unwrap()).unwrap();
         let row = |size: u64, name: &str| serde_json::json!({"size": size, "name": name});
         assert!(f.keeps(&row(20, "fox")).unwrap() && !f.keeps(&row(20, "dog")).unwrap());
     }

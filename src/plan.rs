@@ -15,8 +15,8 @@ use std::cmp::Ordering;
 use serde_json::Value as Json;
 
 use crate::error::{Error, Result};
-use crate::filter::{Filter, Number, address_value, member};
 use crate::render::Format;
+use rda_common::filter::{Filter, Number, address_value, member};
 
 /// Shared query options as passed by the CLI layer.
 #[derive(Debug, Clone, Default)]
@@ -321,7 +321,8 @@ impl Post {
     /// lack a field of `--fields` is no error.
     pub fn kept(self, mut rows: Vec<Json>, quiet: bool, part: bool) -> Result<Vec<Json>> {
         if let Some(f) = &self.filter {
-            let keep = (rows.iter().map(|r| f.keeps(r))).collect::<Result<Vec<bool>>>()?;
+            let keep: Vec<bool> =
+                (rows.iter().map(|r| f.keeps(r))).collect::<rda_common::filter::Result<_>>()?;
             if !quiet && !keep.contains(&true) {
                 absent_fields(&rows, "-f", &f.fields());
             }
@@ -519,7 +520,7 @@ fn pattern_expr(p: &str, field: &str) -> Result<Option<Filter>> {
                 "PATTERN {p:?}: an empty alternative matches every {field}; drop the extra |"
             )));
         }
-        return Filter::matching(field, p).map(Some);
+        return Ok(Some(Filter::matching(field, p)?));
     }
     let contains = |text: &str| Filter::containing(field, text);
     if !matches!(field, "name" | "class") || !p.contains('*') {

@@ -420,7 +420,6 @@ version = "0.57.0"
 dependencies = [
  "clap",
  "cpp_demangle",
- "ignore",
  "libc",
  "mimalloc",
  "rda-common",
@@ -439,8 +438,11 @@ dependencies = [
 name = "rda-common"
 version = "0.1.0"
 dependencies = [
+ "ignore",
+ "regex",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
