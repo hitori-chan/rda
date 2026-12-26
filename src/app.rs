@@ -9,7 +9,8 @@ use crate::cli::{CfgCmd, Cli, Commands};
 use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::render::Format;
-use crate::session::{self, Opts, Session, shell_word};
+use crate::say::{self, shell_word};
+use crate::session::{Opts, Session};
 use crate::store::{self, Db};
 use crate::workspace::{self, Workspace};
 
@@ -182,7 +183,7 @@ impl App {
         if let Some(e) = self.ws.alias(name) {
             let db = store::locate_entry(e)?;
             if db.gone() && db.exists() {
-                session::note(
+                say::note(
                     self.cli.quiet,
                     &format!(
                         "{name}'s input, {}, is gone: its database answers (the store has a copy of the file)",
@@ -212,7 +213,7 @@ impl App {
             && let Ok(db) = store::locate(&input)
             && db.exists()
         {
-            session::note(
+            say::note(
                 self.cli.quiet,
                 &format!("{name} is no file: {}'s database answers", input.display()),
             );
@@ -257,7 +258,7 @@ impl App {
                 // one: the database meant; -v says which
                 let (db, how) = found.remove(0);
                 if self.cli.verbose > 0 {
-                    session::note(self.cli.quiet, &format!("{name}: {how}"));
+                    say::note(self.cli.quiet, &format!("{name}: {how}"));
                 }
                 Ok(Some(db))
             }

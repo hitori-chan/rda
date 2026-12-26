@@ -9,7 +9,8 @@ use crate::cli::{CmtCmd, FnCmd, LvarCmd, SymCmd, TypeCmd};
 use crate::error::{Error, Result};
 use crate::hex;
 use crate::render::{self, Format};
-use crate::session::{self, Session};
+use crate::say;
+use crate::session::Session;
 
 /// Rows a write returns, or its one object.
 fn reply(app: &App, v: &Json) -> Result<String> {
@@ -337,7 +338,7 @@ fn patch_export(
         )));
     }
     if src != s.db.source && d["sha256"].as_str() != Some(crate::store::sha256_of(&src)?.as_str()) {
-        session::note(
+        say::note(
             app.cli.quiet,
             &format!(
                 "{} is not the file this database was made from: the patches are at the same offsets, \
@@ -473,7 +474,7 @@ fn llvm_mc(app: &App, triple: &str, lines: &[&str], head: usize, code: &str) -> 
     }
     for l in err.lines() {
         if let Some((_, msg)) = l.split_once(": warning: ") {
-            crate::session::note(app.cli.quiet, &format!("llvm-mc: {msg}"));
+            crate::say::note(app.cli.quiet, &format!("llvm-mc: {msg}"));
         }
     }
     if x86 {
@@ -721,7 +722,7 @@ fn fresh_baseline(app: &App, of: &Session) -> Result<std::path::PathBuf> {
         .idb
         .file_name()
         .map_or_default(|n| n.to_string_lossy().into_owned());
-    session::note(
+    say::note(
         app.cli.quiet,
         &format!(
             "analysing {} afresh in {} (as long as an open)",
@@ -758,7 +759,7 @@ fn fresh_baseline(app: &App, of: &Session) -> Result<std::path::PathBuf> {
                             db.input.display(),
                             kernel.path.display(),
                             r.msg,
-                            session::shell_word(&db.input.display().to_string())
+                            say::shell_word(&db.input.display().to_string())
                         ))
                     }
                     (e, _) => e,

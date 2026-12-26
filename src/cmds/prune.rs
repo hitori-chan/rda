@@ -27,9 +27,8 @@ use crate::app::App;
 use crate::cli::QueryOpts;
 use crate::error::{Error, Result};
 use crate::render::size_text;
-use crate::session;
 use crate::store;
-use crate::{idacheck, interrupt, nexus, workspace};
+use crate::{idacheck, interrupt, nexus, say, workspace};
 
 const DAY: u64 = 86_400;
 
@@ -74,12 +73,12 @@ pub fn prune(app: &App, what: What, dry_run: bool, yes: bool) -> Result<String> 
     let listed: HashSet<PathBuf> = out.iter().map(|g| g.path.clone()).collect();
     let (size, all) = counted(&out);
     let question = format!("this frees {size}: {all} ({CHECKED})");
-    session::say(&rows(app, out)?);
+    say::say(&rows(app, out)?);
     for k in kept {
-        session::note(false, &k);
+        say::note(false, &k);
     }
-    session::note(false, &question);
-    session::say("Delete them? [y/N] ");
+    say::note(false, &question);
+    say::say("Delete them? [y/N] ");
     let mut answer = String::new();
     let read = std::io::stdin().read_line(&mut answer);
     if interrupt::requested() {
@@ -159,13 +158,13 @@ fn sweep(
         if is_open(idb) {
             kept.push(format!(
                 "kept {name} ({why}): it is open in IDA (`rda -d {} close`, then prune again)",
-                session::shell_word(&name)
+                say::shell_word(&name)
             ));
             continue;
         }
         let seen = open::saved_at(idb);
         if !force && !dry_run {
-            session::note(
+            say::note(
                 app.cli.quiet,
                 &format!(
                     "opening {name} to see whether it holds work ({} of {total})",
@@ -271,7 +270,7 @@ fn sweep(
             let name = aliases.get(&idb).cloned();
             let name = name.unwrap_or_else(|| store::name_of(&idb));
             let size = std::fs::metadata(&idb).map_or(0, |m| m.len());
-            session::note(
+            say::note(
                 app.cli.quiet,
                 &format!(
                     "{} of {n}: checking that IDA opens the last save of {name} ({}), before the one before it goes",
@@ -430,14 +429,14 @@ fn report(
     last: impl Fn(&[Gone]) -> String,
 ) -> Result<String> {
     for k in kept {
-        session::note_after(&k);
+        say::note_after(&k);
     }
     if !app.cli.quiet {
         if !out.is_empty() {
-            session::note_after(&last(&out));
+            say::note_after(&last(&out));
         }
         if let Some(more) = more(what, &out) {
-            session::note_after(&more);
+            say::note_after(&more);
         }
     }
     if out.is_empty() {
@@ -552,10 +551,10 @@ fn stale_builds(is_open: &dyn Fn(&Path) -> bool) -> Vec<Kept> {
 /// is said (stdout gets nothing), and the next prune goes on from there.
 fn stopped(out: &[Gone], kept: &[String]) -> Error {
     for k in kept {
-        session::note(false, k);
+        say::note(false, k);
     }
     if !out.is_empty() {
-        session::note(
+        say::note(
             false,
             &format!("stopped (Ctrl-C); before it, {}", summary(out)),
         );

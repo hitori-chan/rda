@@ -23,7 +23,8 @@ use crate::cli::{Commands, FnCmd, QueryOpts, SymCmd};
 use crate::error::{Error, Result};
 use crate::plan::{self, Plan};
 use crate::render::{self, Format};
-use crate::session::{self, Session, SoFar};
+use crate::say;
+use crate::session::{Session, SoFar};
 
 /// The IDA processes a run talks to, by database: a batch reuses them.
 #[derive(Default)]
@@ -446,7 +447,7 @@ impl List<'_> {
             && self.cmd != "xref_in" // the rows are OTHER's: its note says why there are none
             && let Some(d) = app.implicit_db()
         {
-            session::note(
+            say::note(
                 app.cli.quiet,
                 &format!("no rows in {d}, the workspace default (-d picks another database)"),
             );
@@ -456,7 +457,7 @@ impl List<'_> {
             && let Some(p) = self.pattern.filter(|p| crate::plan::is_regex(p))
         {
             let f = field.unwrap_or("name");
-            session::note(
+            say::note(
                 app.cli.quiet,
                 &format!(
                     "no {f} matches the regular expression {p:?} (any case); the text itself: -f \"{f} ~ '{p}'\""
@@ -469,8 +470,8 @@ impl List<'_> {
             && q.filter.is_empty()
             && let Some(p) = self.pattern.filter(|p| !crate::plan::is_regex(p))
         {
-            let p = session::shell_word(p);
-            session::note(
+            let p = say::shell_word(p);
+            say::note(
                 app.cli.quiet,
                 &format!("no defined string contains it: `rda find str {p}` searches memory too"),
             );
@@ -480,7 +481,7 @@ impl List<'_> {
             && let Some(Ok(f)) = q.filter().as_deref().map(rda_common::filter::Filter::parse)
         {
             for (f, p) in f.texts().into_iter().filter(|(_, p)| regex_like(p)) {
-                session::note(
+                say::note(
                     app.cli.quiet,
                     &format!(
                         "no {f} contains {p:?}: `~` is text; a regular expression is -f \"{f} =~ '{p}'\""
@@ -491,7 +492,7 @@ impl List<'_> {
         if truncated && plan.hint_truncated && !qa.count {
             let total = total.map_or_else(String::new, |t| format!(" of {t}"));
             // -q drops notes, never the word that the answer was cut
-            session::note_after(&format!("{page}{total} rows: --limit 0 for all"));
+            say::note_after(&format!("{page}{total} rows: --limit 0 for all"));
         }
         Ok((out, kept, r.cut))
     }
@@ -551,7 +552,7 @@ pub fn object(app: &App, v: &Json) -> Result<String> {
 #[must_use]
 pub fn message(app: &App, msg: &str) -> String {
     if app.format(None).is_ok_and(Format::is_human) {
-        crate::session::message(msg) + "\n"
+        crate::say::message(msg) + "\n"
     } else {
         format!("{}\n", serde_json::json!({"ok": true, "msg": msg}))
     }

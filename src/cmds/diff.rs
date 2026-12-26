@@ -15,7 +15,8 @@ use crate::cli::{DiffCmd, QueryOpts};
 use crate::error::{Error, Result};
 use crate::hex;
 use crate::kcdiff::{self, Cache, Change, Compared, Function};
-use crate::session::{self, Session};
+use crate::say;
+use crate::session::Session;
 use crate::store::{self, Db};
 use rda_common::textdiff;
 
@@ -164,7 +165,7 @@ fn diff_fn(
     let fb = other_fn.unwrap_or(target);
     let (b, name_b) = c_of(sessions.get_db(app, &there)?, fb).map_err(|e| match vs {
         Some(v) if other_fn.is_none() => {
-            let (f, vs) = (session::shell_word(target), session::shell_word(v));
+            let (f, vs) = (say::shell_word(target), say::shell_word(v));
             Error::Other(format!(
                 "{e}\n(the function may have another name in {v}: `rda diff fn {f} NAME --vs {vs}`, or `rda diff prog --vs {vs}` matches them)"
             ))
@@ -200,7 +201,7 @@ fn diff_fn(
     }
     let (from, to) = (label(&here, &name_a), label(&there, &name_b));
     let out = format!("--- {from}\n+++ {to}\n{}\n", hunks.join("\n"));
-    Ok(session::printable(&out)) // a comment in the C may be the binary's text
+    Ok(say::printable(&out)) // a comment in the C may be the binary's text
 }
 
 /// A side of `diff fn --depth`: the function, then those it calls, N deep:
@@ -339,7 +340,7 @@ fn diff_tree(
         rows.push(row);
     }
     let t = if same == 1 { "function" } else { "functions" };
-    session::note(
+    say::note(
         app.cli.quiet,
         &format!("{same} {t} of the tree the same (their C normalized, as --normalize does)"),
     );
@@ -497,7 +498,7 @@ fn diff_ptrs(
         }));
     }
     if unnamed > 0 {
-        session::note(
+        say::note(
             app.cli.quiet,
             &format!(
                 "{unnamed} slots hold addresses nothing names on both sides (another image's): not compared"
@@ -628,7 +629,7 @@ fn diff_addr(
         })
         .collect();
     if lost > 0 {
-        session::note(
+        say::note(
             app.cli.quiet,
             &format!(
                 "{lost} of {} not found in {vs}: no `other_address` (-f 'not other_address')",
@@ -667,7 +668,7 @@ fn diff_prog(app: &App, sessions: &mut Sessions, other: &str, q: &QueryOpts) -> 
     let images = scope(&here, &there, q);
     let p = matches::pair(app, sessions, &here, &there, &images)?;
     if !images.is_empty() {
-        session::note(
+        say::note(
             quiet,
             &format!(
                 "matched the functions of {} alone (-f \"image ~ ''\": every image's, minutes for a kernelcache)",
@@ -694,7 +695,7 @@ fn diff_prog(app: &App, sessions: &mut Sessions, other: &str, q: &QueryOpts) -> 
     } else {
         String::new()
     };
-    session::note(
+    say::note(
         quiet,
         &format!(
             "{} matched ({} changed{numbers}), {} only here, {} only in {other}{weak}",
@@ -808,13 +809,13 @@ fn diff_images(app: &App, other: &str, image: Option<&str>, q: &QueryOpts) -> Re
             );
         }
     }
-    session::note(
+    say::note(
         app.cli.quiet,
         &format!(
             "{} images in both: {differ} differ, {} have the same code (what it reads, strings and tables, isn't compared); `rda diff images IMAGE --vs {}` lists one's functions",
             both.len(),
             both.len() - differ,
-            session::shell_word(other)
+            say::shell_word(other)
         ),
     );
     list_local(app, rows, q, true)
@@ -906,7 +907,7 @@ fn one_image(app: &App, name: &str, c: Compared, other: &str, q: &QueryOpts) -> 
             "size": f.size(),
         }));
     }
-    session::note(
+    say::note(
         app.cli.quiet,
         &format!(
             "{name}: {same} functions the same, {n} changed, {} only here, {} only in {other}",

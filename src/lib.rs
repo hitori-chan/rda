@@ -27,6 +27,7 @@ pub mod pkg;
 pub mod plan;
 pub mod render;
 pub mod room;
+pub mod say;
 pub mod session;
 pub mod store;
 pub mod worker;

@@ -10,7 +10,8 @@ use crate::cli::{
 };
 use crate::error::{Error, Result};
 use crate::render::{self, Format};
-use crate::session::{self, Session};
+use crate::say;
+use crate::session::Session;
 
 pub fn dis(app: &App, s: &Session, a: &DisArgs) -> Result<String> {
     let m = args([
@@ -60,7 +61,7 @@ fn fn_mem(app: &App, s: &Session, a: &FnMemArgs) -> Result<String> {
             return Err(Error::Other(why));
         }
         for line in why.lines() {
-            session::note(false, line);
+            say::note(false, line);
         }
     }
     super::list_local(app, rows, &a.q, false)
@@ -87,7 +88,7 @@ pub(super) fn each_function(
             .call(cmd, Json::Object(m.clone()), None)
             .inspect_err(|_| {
                 if done > 0 {
-                    session::note(
+                    say::note(
                         false,
                         &format!("{name}: stopped after {done} of {total} functions"),
                     );
@@ -98,7 +99,7 @@ pub(super) fn each_function(
         got(&mut r.value)?;
         if done < total && said.elapsed().as_secs() >= 30 {
             said = std::time::Instant::now();
-            session::note(
+            say::note(
                 s.opts.quiet,
                 &format!("{name}: {done} of {total} functions"),
             );
@@ -246,10 +247,10 @@ pub fn dec(app: &App, s: &Session, a: &DecArgs) -> Result<String> {
         const SAID: usize = 10;
         msg += &format!("; {} failed", failed.len());
         for line in reasons(&failed[..failed.len().min(SAID)]).lines() {
-            session::note(false, line);
+            say::note(false, line);
         }
         if failed.len() > SAID {
-            session::note(false, &format!("… and {} more", failed.len() - SAID));
+            say::note(false, &format!("… and {} more", failed.len() - SAID));
         }
     }
     Ok(super::message(app, &msg))
@@ -393,7 +394,7 @@ fn xref_in(
     if there.idb == here.idb {
         return Err(usage(format!(
             "--in {other}: OTHER is this database (`rda xref to {}` looks here)",
-            session::shell_word(target)
+            say::shell_word(target)
         )));
     }
     let keys = sessions

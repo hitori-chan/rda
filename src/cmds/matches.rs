@@ -14,7 +14,7 @@ use serde_json::{Value as Json, json};
 use super::Sessions;
 use crate::app::App;
 use crate::error::{Error, Result};
-use crate::session;
+use crate::say;
 use crate::store::{self, Db};
 
 /// The matched instructions of every function, by address: where one is
@@ -176,7 +176,7 @@ fn fingerprint(
             "{} has no function of {}: `rda -d {} info --fields images` lists its images",
             db.name(),
             images.join(" or "),
-            session::shell_word(&db.idb.display().to_string())
+            say::shell_word(&db.idb.display().to_string())
         )));
     }
     Ok(p)

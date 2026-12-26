@@ -6,7 +6,7 @@ use rda::app::App;
 use rda::cli;
 use rda::cmds::{self, Sessions};
 use rda::error::{Error, exitcode};
-use rda::session::{message, say};
+use rda::say::{message, say};
 
 /// A large answer is a tree of small allocations (300 000 rows: about two
 /// million): mimalloc parses, renders and frees it a fifth faster than the
@@ -41,7 +41,7 @@ fn run(cli: cli::Cli) -> i32 {
             let _ = stdout
                 .write_all(rows.as_bytes())
                 .and_then(|()| stdout.flush()); // its reader gone: the error says the rest
-            rda::session::notes_after();
+            rda::say::notes_after();
             Err(*why)
         }
         r => r,
@@ -55,7 +55,7 @@ fn run(cli: cli::Cli) -> i32 {
                 .and_then(|()| stdout.flush())
             {
                 Ok(()) => {
-                    rda::session::notes_after();
+                    rda::say::notes_after();
                     exitcode::OK
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => exitcode::OK,

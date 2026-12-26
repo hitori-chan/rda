@@ -64,7 +64,7 @@ impl Work {
     pub fn kept_by(&self, name: &str) -> String {
         let export = format!(
             "`rda -d {} export --out FILE` keeps",
-            crate::session::shell_word(name)
+            crate::say::shell_word(name)
         );
         match (self.told, self.untold) {
             (_, false) => format!("{export} it"),

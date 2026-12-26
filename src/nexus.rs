@@ -751,7 +751,7 @@ pub fn claim(idb: &Path, quiet: bool) -> Result<Claim> {
         }
         if !told && t0.elapsed() >= WAITING {
             told = true;
-            crate::session::note(
+            crate::say::note(
                 quiet,
                 &format!("another rda is opening {}: waiting for it", idb.display()),
             );
@@ -909,7 +909,7 @@ pub fn spawn(
         }
         if !told && t0.elapsed() >= SLOW {
             told = true;
-            crate::session::note(
+            crate::say::note(
                 quiet,
                 &format!(
                     "IDA (pid {pid}) is still starting after {}: it works at it, so rda waits",

@@ -8,7 +8,7 @@ use rda_common::filter::is_blank;
 use serde_json::Value as Json;
 
 use crate::error::{Error, Result};
-use crate::session::{obeyed, push_obeyed};
+use crate::say::{obeyed, push_obeyed};
 
 /// `-o`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -220,7 +220,7 @@ fn escape_controls(s: String) -> String {
     out
 }
 
-/// `s` holds a character a terminal obeys (`session::obeyed`). Every cell
+/// `s` holds a character a terminal obeys (`say::obeyed`). Every cell
 /// goes through this: the bytes are read 16 at a time, without an early
 /// exit, so the compiler makes SIMD compares of them; only text with a byte
 /// that may start one (below 0x20, 0x7F, 0xC2, which starts C1's and some
@@ -757,7 +757,7 @@ fn render_c(rows: &[Json]) -> String {
             out.push('\n');
         }
     }
-    crate::session::printable(&out) // a comment in the C may be the binary's text
+    crate::say::printable(&out) // a comment in the C may be the binary's text
 }
 
 /// What the fold rules took from a function's C, for its header line:

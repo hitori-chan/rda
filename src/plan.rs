@@ -80,7 +80,7 @@ fn absent_fields(rows: &[Json], flag: &str, fields: &[&str]) {
         return;
     }
     let have = fields_of(rows);
-    crate::session::note(
+    crate::say::note(
         false,
         &format!(
             "{flag}: no row has {} (fields here: {}; rows leave out false and empty ones)",
@@ -343,7 +343,7 @@ impl Post {
                 return Err(e);
             }
             let names = names.join(",");
-            crate::session::note(
+            crate::say::note(
                 quiet,
                 &format!("--fields {names}: none of these rows has it"),
             );
@@ -354,7 +354,7 @@ impl Post {
         if rows.len() > limit {
             rows.truncate(limit);
             if self.hint && !self.count_only {
-                crate::session::note_after(&format!("{limit} of {all} rows: --limit 0 for all"));
+                crate::say::note_after(&format!("{limit} of {all} rows: --limit 0 for all"));
             }
         }
         if let Some(columns) = &self.fields {

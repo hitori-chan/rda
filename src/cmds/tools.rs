@@ -11,8 +11,8 @@ use crate::cli::{self, CfgCmd, PyArgs};
 use crate::config::{self, KEYS};
 use crate::error::{Error, Result};
 use crate::render::{self, Format};
-use crate::session::{self, Session};
-use crate::{nexus, pkg, store};
+use crate::session::Session;
+use crate::{nexus, pkg, say, store};
 
 /// The workspace's script directory (`scripts_dir`), relative to the file
 /// setting it.
@@ -88,7 +88,7 @@ pub fn py(app: &App, s: &Session, a: &PyArgs) -> Result<String> {
     )?;
     let mut out = r.stdout;
     if !r.stderr.is_empty() {
-        session::say(&r.stderr);
+        say::say(&r.stderr);
     }
     let v = r.value;
     if let Some(rows) = v.get("rows").and_then(Json::as_array) {
@@ -243,7 +243,7 @@ pub fn batch(
             Err(Error::Cut { rows, why }) => {
                 let _ = stdout.write_all(rows.as_bytes());
                 let _ = stdout.flush();
-                session::notes_after();
+                say::notes_after();
                 Err(*why)
             }
             r => r,
@@ -252,7 +252,7 @@ pub fn batch(
             Ok(out) => {
                 let _ = stdout.write_all(out.as_bytes());
                 let _ = stdout.flush();
-                session::notes_after();
+                say::notes_after();
                 if crate::interrupt::requested() {
                     return Err(Error::Interrupted); // this one was done before it
                 }
@@ -260,8 +260,8 @@ pub fn batch(
             Err(Error::Interrupted) => return Err(Error::Interrupted), // Ctrl-C stops the batch
             Err(e) => {
                 drop(stdout);
-                let e = session::printable(&e.to_string());
-                session::say(&format!("error: line {}: {e}\n", n + 1));
+                let e = say::printable(&e.to_string());
+                say::say(&format!("error: line {}: {e}\n", n + 1));
                 failed.push(n + 1);
                 if !keep_going {
                     return Err(Error::Other(format!("batch stopped at line {}", n + 1)));
@@ -309,7 +309,7 @@ pub fn cfg(app: &App, action: Option<&CfgCmd>) -> Result<String> {
             config::find_key(key).ok_or_else(|| {
                 Error::Usage(format!("unknown setting {key:?} (`rda cfg` lists them)"))
             })?;
-            Ok(session::message(&app.config.get(key).0) + "\n")
+            Ok(say::message(&app.config.get(key).0) + "\n")
         }
         Some(CfgCmd::Set { key, value, local }) => {
             if *local && config::find_key(key).is_some_and(|k| k.kind == config::Kind::Program) {

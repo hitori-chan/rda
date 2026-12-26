@@ -18,7 +18,7 @@ process; `call(request)` runs one command. The reply is a dict:
   the `continue` fields merged into its args.
 
 A request is `{cmd, args, keeper, write, timing, record, origin, op}`;
-`write` (the CLI's session.rs WRITES) waits for what the command queued in
+`write` (the CLI's session WRITES) waits for what the command queued in
 IDA's analysis; `record`, `origin` (the client's pid and command line, and
 `background` for a build going on in the background) and `op` (its
 operation id) are for `worker.py`'s record of the call.

@@ -815,7 +815,8 @@ src/lib.rs         the crate: its modules; Linux only
 src/cli/           clap definitions (mod, commands); the grouped --help, examples (help); argv fixes, tips (parse)
 src/app.rs         flags, settings, workspace, output format, sessions; the database -d names
 src/error.rs       errors, and the exit codes they map to
-src/session.rs     one database's IDA process: spawn, lease, call, slices, writes
+src/session/       one database's IDA process: spawn and lease (mod), calls and their slices, whose turn it is (watch), the recovery passes, the end of it (close), a database that doesn't open
+src/say.rs         notes and messages on stderr, words as a shell reads them back
 src/nexus.rs       ida-nexus protocol 11: registry, HTTP, leases, cancel, spawn
 src/interrupt.rs   Ctrl-C, SIGTERM, SIGHUP: cancel the operation, then exit
 src/pkg.rs         the embedded package, written once by content hash

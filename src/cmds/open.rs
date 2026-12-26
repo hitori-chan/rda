@@ -14,7 +14,7 @@ use crate::error::{Error, Result};
 use crate::session::{self, Session};
 use crate::store::{self, CacheKind, Db};
 use crate::workspace::{self, Entry};
-use crate::{interrupt, nexus};
+use crate::{interrupt, nexus, say};
 
 /// `info`'s file type for a file in no format IDA knows.
 const RAW: &str = "Binary file";
@@ -42,7 +42,7 @@ pub fn finish(
     } else {
         s.await_passes()?
     };
-    session::note(
+    say::note(
         app.cli.quiet || !s.spawned || s.db.idb.is_file(),
         "waiting for IDA's analysis",
     );
@@ -117,7 +117,7 @@ fn load_images(
             let claim = free(&base.idb)?;
             let dir = store::move_aside(&base.idb, "replaced")?;
             drop(claim);
-            session::note(
+            say::note(
                 quiet,
                 &format!(
                     "making the cache header's database again, without what no image needs (the old one is in {})",
@@ -132,7 +132,7 @@ fn load_images(
         }
     } else {
         if kind == CacheKind::Kernel {
-            session::note(
+            say::note(
                 quiet,
                 &format!(
                     "analysing the kernel alone first (once per kernelcache: minutes), then {} kexts",
@@ -155,7 +155,7 @@ fn load_images(
         let claim = free(&db.idb)?;
         let dir = store::move_aside(&db.idb, "replaced")?;
         drop(claim);
-        session::note(
+        say::note(
             quiet,
             &format!(
                 "the last build of {} did not finish: building it again (what it left is in {})",
@@ -172,7 +172,7 @@ fn load_images(
     let opts = app.opts_for(db)?;
     let kept = std::cell::Cell::new(false);
     let built = Session::connect(db, opts.clone()).and_then(|s| {
-        session::note(quiet, &format!("loading {}", set.join(", ")));
+        say::note(quiet, &format!("loading {}", set.join(", ")));
         match kind {
             CacheKind::Kernel => {
                 s.call("kc_load", json!({"kexts": set}), Some(s.opts.open_timeout))
@@ -208,7 +208,7 @@ fn load_images(
         }
     });
     if kept.get() {
-        session::note(
+        say::note(
             quiet,
             "the images are loaded and the database is saved: `rda open` with the same images goes on from there",
         );
@@ -360,7 +360,7 @@ fn remember_new(
         && let Ok(ws) = workspace::Workspace::load(file.parent().map(Path::to_path_buf))
         && let Some(e) = ws.alias(&first)
     {
-        session::note(
+        say::note(
             app.cli.quiet,
             &format!(
                 "{first} names {} here, so this one is {alias} (--name {first} moves the name to it)",
@@ -380,7 +380,7 @@ fn recorded_in(app: &App, file: &Path, new: bool) {
         store::remember_workspace(dir); // its aliases work from elsewhere too
     }
     if new && file.ends_with(workspace::LOCAL) && !rda_common::git::ignores(file) {
-        session::note(
+        say::note(
             app.cli.quiet,
             &format!(
                 "{} records this workspace's aliases from now on, as git tracks .rda.toml (it stays as it is): add {} to .gitignore",
@@ -490,7 +490,7 @@ pub fn open(
         // its first open goes on (one that ran out of time), reading it another way
         return Err(Error::Usage(format!(
             "IDA has {shown} open already, not as --processor and --base say: `rda -d {} close --no-save` first",
-            session::shell_word(&entry.path.trim_prefix(&app.cwd).display().to_string())
+            say::shell_word(&entry.path.trim_prefix(&app.cwd).display().to_string())
         )));
     }
     let mut replaced: Option<PathBuf> = None; // the old database's folder
@@ -506,13 +506,13 @@ pub fn open(
                 db.idb.display(),
                 app.ws
                     .alias_of(&entry)
-                    .map_or_else(|| "DB".into(), session::shell_word)
+                    .map_or_else(|| "DB".into(), say::shell_word)
             )));
         }
         let claim = free(&db.idb)?;
         let dir = store::move_aside(&db.idb, "replaced")?;
         drop(claim);
-        session::note(
+        say::note(
             app.cli.quiet,
             &format!(
                 "the old database is in {} (delete it when done)",
@@ -554,7 +554,7 @@ pub fn open(
                 && let Ok(_claim) = free(&db.idb)
                 && store::put_back(&db.idb, dir)
             {
-                session::note(app.cli.quiet, "the old database is back in its place");
+                say::note(app.cli.quiet, "the old database is back in its place");
             }
             return Err(e);
         }
@@ -605,9 +605,9 @@ pub fn open(
         };
         p.display().to_string()
     });
-    let word = session::shell_word(&picked);
+    let word = say::shell_word(&picked);
     match &default {
-        Some(d) if *d != picked => session::note(
+        Some(d) if *d != picked => say::note(
             app.cli.quiet,
             &match (&alias, record) {
                 (Some(_), _) => format!(
@@ -628,7 +628,7 @@ pub fn open(
         let mut o = app.opts()?;
         o.alias = Some(alias.clone());
         if let Some(r) = session::replay(&db, &o) {
-            session::note(app.cli.quiet, &format!("the database is new: {r}"));
+            say::note(app.cli.quiet, &format!("the database is new: {r}"));
         }
     }
 
@@ -685,20 +685,20 @@ pub fn open(
             0
         };
         if out > 0 {
-            session::note(
+            say::note(
                 app.cli.quiet,
                 &format!(
                     "it uses {out} addresses in other images (the kernel's, other kexts'), unnamed here (ext_…): \
                      `rda -d {} sym copy KC` names them from the kernelcache file, or a database of it",
-                    session::shell_word(&alias)
+                    say::shell_word(&alias)
                 ),
             );
         }
     }
     let is = |k: &str| info.get(k).and_then(Json::as_str).unwrap_or_default();
     if new && load.is_empty() && is("file_type") == RAW {
-        let word = session::shell_word(&entry.path.trim_prefix(&app.cwd).display().to_string());
-        session::note(
+        let word = say::shell_word(&entry.path.trim_prefix(&app.cwd).display().to_string());
+        say::note(
             app.cli.quiet,
             &format!(
                 "IDA knows no format in {shown}: it read raw bytes as {} code at {}. For a firmware image, name both: `rda open {word} --fresh --processor arm:ARMv7-M --base 0x8000000`",
@@ -711,9 +711,9 @@ pub fn open(
         && sl.len() > 1
     {
         // IDA took the first slice without a word about the others
-        let word = session::shell_word(&entry.path.trim_prefix(&app.cwd).display().to_string());
+        let word = say::shell_word(&entry.path.trim_prefix(&app.cwd).display().to_string());
         let other = &sl[1].arch;
-        session::note(
+        say::note(
             app.cli.quiet,
             &format!(
                 "{shown} is a fat Mach-O of {}: IDA opened {}, the first; `rda open {word} --arch {other}` opens {other} (alias {})",
@@ -876,7 +876,7 @@ pub fn map_hint(app: &App, current: &Path, address: u64) -> Option<String> {
                     .get("image")
                     .and_then(Json::as_str)
                     .map_or_else(String::new, |i| format!(", {i}"));
-                let d = session::shell_word(alias);
+                let d = say::shell_word(alias);
                 return Some(format!("it is in {alias}{image}: rda -d {d} …"));
             }
         }
@@ -919,7 +919,7 @@ pub fn ls(app: &App, all: bool, check: bool, q: &QueryOpts) -> Result<String> {
                 None => {}
             }
             if check {
-                session::note(app.cli.quiet, &format!("checking {}", idb.display()));
+                say::note(app.cli.quiet, &format!("checking {}", idb.display()));
                 let c = crate::idacheck::check(idb, &opts.nexus, opts.spawn_wait);
                 r.insert(
                     "check".into(),
@@ -983,7 +983,7 @@ pub fn ls(app: &App, all: bool, check: bool, q: &QueryOpts) -> Result<String> {
         }
     }
     if all && !app.cli.quiet {
-        session::note_after(&store_summary(&rows));
+        say::note_after(&store_summary(&rows));
     }
     if !all && rows.is_empty() && !app.cli.quiet {
         // `no results` alone reads as no database at all
@@ -996,7 +996,7 @@ pub fn ls(app: &App, all: bool, check: bool, q: &QueryOpts) -> Result<String> {
             } else {
                 "no workspace here (.rda.toml, in this directory or above)"
             };
-            session::note_after(&format!(
+            say::note_after(&format!(
                 "{here}; rda's store has {} database{}{}: `rda ls --all` lists them",
                 others.len(),
                 if others.len() == 1 { "" } else { "s" },
@@ -1103,7 +1103,7 @@ pub fn rm(app: &App, names: &[String], force: bool) -> Result<String> {
         if nexus::find(&db.idb)?.is_some() {
             return Err(Error::Usage(format!(
                 "{name} is open in IDA: `rda -d {} close` first",
-                session::shell_word(name)
+                say::shell_word(name)
             )));
         }
         not_held(&db.idb)?;
@@ -1134,7 +1134,7 @@ pub fn rm(app: &App, names: &[String], force: bool) -> Result<String> {
     let mut out = String::new();
     for (name, db, seen) in dbs {
         if store::base_of(&db.idb) == Some(CacheKind::Kernel) {
-            session::note(
+            say::note(
                 app.cli.quiet,
                 "it was the kernel alone, which this kernelcache's kext databases start from: the next one analyses the kernel again (minutes)",
             );
@@ -1298,7 +1298,7 @@ pub fn status(app: &App, q: &QueryOpts) -> Result<String> {
         let name = match alias {
             Some((a, _)) => a.clone(),
             None if in_store => store::name_of(idb),
-            None => session::shell_word(&idb.trim_prefix(&app.cwd).display().to_string()),
+            None => say::shell_word(&idb.trim_prefix(&app.cwd).display().to_string()),
         };
         let mut r = serde_json::Map::new();
         r.insert("database".into(), json!(name));

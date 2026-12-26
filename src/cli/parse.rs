@@ -5,7 +5,7 @@
 use clap::FromArgMatches;
 
 use super::{Cli, command};
-use crate::session::shell_word;
+use crate::say::shell_word;
 
 #[must_use]
 pub fn parse() -> Cli {
@@ -28,7 +28,7 @@ where
                 .skip(1)
                 .map(|a| shell_word(&a.to_string_lossy()))
                 .collect();
-            crate::session::note(cli.quiet, &format!("rda {}: ran {line}", words.join(" ")));
+            crate::say::note(cli.quiet, &format!("rda {}: ran {line}", words.join(" ")));
             Ok(cli)
         }
         None => Err(e),

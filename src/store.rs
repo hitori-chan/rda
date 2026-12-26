@@ -219,7 +219,7 @@ pub fn compressed(file: &Path) -> Option<String> {
         [b'B', b'Z', b'h', b'1'..=b'9', 0x31, 0x41] => ("bzip2", "bz2"),
         _ => return None,
     };
-    let word = |p: &Path| crate::session::shell_word(&p.display().to_string());
+    let word = |p: &Path| crate::say::shell_word(&p.display().to_string());
     let here = std::env::current_dir().unwrap_or_default();
     let shown = file.strip_prefix(here).unwrap_or(file);
     let to = match (file.extension(), file.file_stem()) {

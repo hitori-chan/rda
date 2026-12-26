@@ -13,7 +13,8 @@ use serde_json::json;
 
 use crate::interrupt;
 use crate::nexus::{self, Instance};
-use crate::session::{self, Opts, Session};
+use crate::say;
+use crate::session::{Opts, Session};
 use crate::store::Db;
 use crate::worker::{self, State};
 
@@ -138,7 +139,7 @@ pub fn make(db: &Db, opts: &Opts) {
         None => format!("worker.max is {max}"),
     };
     if !closed.is_empty() {
-        session::note(
+        say::note(
             opts.quiet,
             &format!(
                 "{why}: closed the longest idle first, saved: {}",
@@ -147,7 +148,7 @@ pub fn make(db: &Db, opts: &Opts) {
         );
     }
     if let Some(m) = short() {
-        session::note(
+        say::note(
             opts.quiet,
             &format!(
                 "memory is short ({} available) and IDA may take {} here: it will be slow if it swaps{}",
