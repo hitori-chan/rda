@@ -1,6 +1,6 @@
 # Plan
 
-As of 2026-12-26 (rda 0.59.0).
+As of 2026-12-27 (rda 0.60.0).
 
 **What rda is for sets what goes in it.** It is a command line for IDA:
 it asks IDA, and prints what IDA knows in a form a shell can use. It is
