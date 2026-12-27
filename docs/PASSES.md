@@ -14,7 +14,8 @@ passes find. The files named here are in `python/rda/`.
   return](#calls-that-never-return), [the unwind
   table](#the-unwind-table), [functions nothing
   calls](#functions-nothing-calls), [functions run
-  together](#functions-run-together), [C++](#c), [dispatch
+  together](#functions-run-together), [code a compiler
+  outlined](#code-a-compiler-outlined), [C++](#c), [dispatch
   tables](#dispatch-tables). Go's is in
   [Architecture](ARCHITECTURE.md#go-programs)
 
@@ -25,7 +26,7 @@ flowchart TB
     A[IDA's analysis] --> code
     subgraph code [code and pointers]
         direction LR
-        p0[relocs] --> p0b[linux] --> p1[fixups] --> p1b[bss] --> p1c[execs] --> p2[noreturn] --> p3[symbols] --> p3b[prologues] --> p3c[unwind] --> p4[split] --> p4b[btf] --> p5[pointers] --> p5b[uncalled] --> p5c[variadic] --> p6[imports] --> p6b[slots]
+        p0[relocs] --> p0b[linux] --> p1[fixups] --> p1b[bss] --> p1c[execs] --> p2[noreturn] --> p3[symbols] --> p3b[prologues] --> p3c[unwind] --> p4[split] --> p4b[btf] --> p5[pointers] --> p5b[uncalled] --> p5d[outlined] --> p5c[variadic] --> p6[imports] --> p6b[slots]
     end
     code --> c
     subgraph c [C and C++]
@@ -50,6 +51,7 @@ flowchart TB
 | [`btf`](#a-kernels-own-types) | gives the functions of the Linux kernel and its modules, and those a module calls of its kernel, the prototypes and types the kernel keeps of itself |
 | `pointers` | makes the aligned words in data that point into a segment offsets, so a vtable slot refers to its method; not in a cache's own tables |
 | [`uncalled`](#functions-nothing-calls) | makes the functions nothing calls: those only a pointer refers to, those others end with a jump to, and those nothing refers to |
+| [`outlined`](#code-a-compiler-outlined) | on AArch64, marks the code a compiler moved out of several functions into one of its own, so that their C has it in place, and tells IDA how it moves their stack |
 | [`variadic`](#a-variable-number-of-arguments) | on x86-64 (not Windows) and AArch64, gives the functions with a variable number of arguments a prototype with `...`, so that their callers have no parameters of theirs |
 | `imports` | names the other images' addresses that a thinned kext's GOT cells and vtable slots hold `ext_…`, for `sym copy` |
 | `slots` | gives a call through a pointer slot a reference to the slot's target, and the slot its target's type (`LDR X16, [X17]; BLRAA X16, X17`, a dyld cache's calls of `___chkstk_darwin`: untyped, the stack probe reads as returning a value, which spoils its caller's arguments) |
@@ -232,6 +234,56 @@ has such a one as a part of its callers.
 Not found: one that names all the registers' arguments on AArch64, since it
 keeps none to count, and those of Windows and Apple's AArch64, whose
 `va_list` is a pointer.
+
+## Code a compiler outlined
+
+LLVM with `-Oz` (Apple's firmware, Swift and Objective-C, Android) moves
+instructions that several functions have alike into one of its own,
+`OUTLINED_FUNCTION_12`. It is no function: it works on the registers and
+the stack of those that call it, sets their `x9`, or saves their `x19`.
+Hex-Rays puts it back into their C where IDA has it as outlined. IDA goes
+by the name, and only by a Mach-O's: in an ELF, and wherever the names are
+gone, the C of the callers lacks what it does, has parameters nobody
+passes, or there is none ([measured](RESEARCH.md#code-a-compiler-outlined)).
+
+`outlined` (`recover/outlined.py`) marks such a part (`FUNC_OUTLINE`). It
+is short, has no jump inside and no name, and is called or jumped to from
+two places or more, but nothing points at it. And it does what no whole
+function does:
+
+- it reads a register no caller sets for a function (`x9` to `x14`, `x19`
+  to `x29`), or the flags; one that keeps them all in memory, as
+  `setjmp` does, isn't taken for one;
+- it changes one of `x19` to `x29` without saving it;
+- it leaves a value where no caller looks (`x9`, the flags of a `cmp`); a
+  load, a zero or a compare's difference there says nothing;
+- it returns with the stack moved.
+
+Which registers an instruction reads and sets comes from its bits
+(`a64.py`), not from IDA: it has `umull` set its first source, and `svc`
+read nothing. Code with an instruction that says too little, as `svc`,
+is no part. Swift's `x20` to `x22`, in which its functions get and
+return something, say nothing; nor do any of these registers where one
+in 20 of the program's whole functions reads one at once, as in OCaml,
+Dart or Haskell.
+
+Those between two such parts, with nothing else there, are parts too, if
+what calls them is of the same file: a compiler puts them one after
+another, behind a file's functions. A mark the pass made and wouldn't make
+now goes when it runs again; a person's stays.
+
+**The stack.** A part may save the registers of a function and make its
+frame. IDA takes the call for one that leaves the stack where it was, and
+has every variable of the caller in the wrong place. The pass works out
+where the stack is at each instruction and tells IDA at each place a jump
+leads to ([IDA notes](IDA.md#the-api)); the variables a person named
+move along.
+
+Not marked, so its callers' C calls it: one that ends with a jump into a
+function that calls it, for which Hex-Rays has no C once it is in place,
+or to where IDA has no function (another file's, in a Mach-O object),
+where the C would end; and one at the edge of its kind that nothing shows
+to be a part (4 in 100). Go's compiler makes none.
 
 ## Segments and memory
 

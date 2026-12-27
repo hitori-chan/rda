@@ -66,6 +66,7 @@ rda open [FILE | ALIAS] [--kext BUNDLE... | --image IMAGE... | --arch ARCH] [--p
 | `fixups` | the pointers written by applying a Mach-O's chained fixups, where IDA left them as in the file (a firmware's) |
 | `relocations` | the jumps and addresses of a RISC-V object file IDA had left for a linker to write |
 | `static_keys`, `warnings` | the static keys and warnings of a Linux kernel or module whose code goes on where [only its tables say](PASSES.md#the-linux-kernel) |
+| `outlined` | the parts of several functions that the compiler made one of ([their C has them in place](PASSES.md#code-a-compiler-outlined)) |
 | `variadic` | the functions with a variable number of arguments, given a prototype with `...` |
 | `btf_types`, `btf_prototypes` | the types read from a Linux kernel's or module's [BTF](PASSES.md#a-kernels-own-types), and the functions given a prototype from there |
 | `segments_classed` | the segments IDA classed as data that hold code (a protected Mach-O's), their functions made |

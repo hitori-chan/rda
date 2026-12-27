@@ -59,6 +59,11 @@ here are in `python/rda/`.
     whole, and a member can't go where another is, or has its name.
   - A member of a `udt_type_data_t` is freed with it: iterate while it
     lives.
+- **Where the stack is** (`recover/outlined.py`): on ARM, IDA works it out
+  anew at the start of each basic block, from the function's own
+  instructions alone, and takes every call for one that leaves the stack
+  where it was. A change given by hand (`add_user_stkpnt`) stays, but the
+  next block goes back; so it is given at the start of each.
 - **Hex-Rays changes the callers** of a function it decompiles: whether
   that returns spreads to them, and stays (`func_noret_changed`); the
   arguments get comments with their types, and a number given to a
@@ -261,6 +266,13 @@ later stages drop loads nothing uses. In it:
   `syscall` in it unless given the end. On PowerPC IDA puts the zeros
   behind a function and the next one's first instructions in one array,
   even once that is a function, which is then gone.
+- **Outlined code** (`FUNC_OUTLINE`): IDA marks it by a Mach-O's name for
+  it, `_OUTLINED_FUNCTION_1`, not by an ELF's, which has no `_` in front.
+  Hex-Rays has it in place in the C of its callers. One that ends with a
+  jump into its caller gives "too complex function"; with one to where no
+  function is, the caller's C ends there.
+- **The registers an instruction reads** (`ph_get_reg_accesses`): on ARM64
+  that leaves out `msr`'s, and the second of `braa x16, x17`.
 - **Whether code goes on** from an instruction, `CF_STOP` says of x86's and
   RISC-V's alone. ARM's condition is in `insn.segpref`, 14 for none, and a
   Thumb `IT`'s only on instructions IDA made; PowerPC's `blr` is a `b`

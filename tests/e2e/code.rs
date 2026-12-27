@@ -2101,6 +2101,106 @@ fn variadic_functions_without_simd() {
     }
 }
 
+/// outlined.c, stripped: the C of the functions a compiler outlined code
+/// from has it in place, the registers it saves and the stack it moves too.
+/// Whole functions as short stay, and so does a part that jumps back to the
+/// start of the one that calls it.
+#[test]
+fn code_a_compiler_outlined() {
+    let e = Env::new(&["outlined"]);
+    let found = e.obj("open outlined");
+    assert_eq!(found["outlined"], 13, "{found}");
+    let mut first = String::new();
+    for _ in 0..2 {
+        has(&e.ok("dec twice"), &["return sub_10638(a1, a1);"]);
+        has(&e.ok("dec sub_10814"), &["sub_10C2C(a1 + 0x18)"]);
+        let c = e.ok("dec keep");
+        has(
+            &c,
+            &[
+                "keep(__int64 a1, __int64 a2, __int64 a3, __int64 a4)\n",
+                " > limit || ",
+                "++tried[",
+                "[4];\n",      // `room`, on a stack that is where it is
+                "      exit(", // behind the return, whose part moved it back
+                "sub_10638(",
+                " * a4)",
+            ],
+        );
+        lacks(&c, &["sub_10B", "sub_10C", "sp value"]);
+        assert_eq!(c.matches("get(").count(), 3, "{c}");
+        // what follows a call through a pointer, which a part jumps to
+        let post = e.ok("dec post");
+        has(&post, &["a1[5] = ", "a1[6] = (*(", "return get("]);
+        assert_eq!(post.matches("*a1 + 0x18LL").count(), 2, "{post}");
+        has(&e.ok("dec tell_more"), &["return a1[5] + (*("]);
+        let peeks = e.ok("dec peeks"); // whole functions, a jump to a part each
+        has(
+            &peeks,
+            &["peek(a1, 1)", "j_peek_0(a1, 2)", "peek_most(a1, 3)"],
+        );
+        // IDA reads the code anew, and the passes run again: it stays so
+        e.ok(&[
+            "py",
+            "ida_funcs.reanalyze_function_ea(resolve('keep')); ida_auto.auto_wait()",
+        ]);
+        assert_eq!(e.obj("open outlined --recover")["outlined"], 13);
+        assert!(first.is_empty() || first == c, "{first}\n{c}");
+        first = c;
+    }
+    let part = e.run("dec sub_10B48");
+    has(&part.err, &["sub_10B48 is code the compiler outlined"]);
+    // a person's mark stays; one the pass made and wouldn't now goes
+    let mark = "import ida_netnode; ida_funcs.set_func_flag(0x10638, ida_funcs.FUNC_OUTLINE, True)";
+    for (more, there) in [
+        ("", true),
+        ("; ida_netnode.netnode('$ rda').delblob(0, 'O')", false),
+    ] {
+        e.ok(&["py", &format!("{mark}{more}")]);
+        assert_eq!(e.obj("open outlined --recover")["outlined"], 13);
+        let marked = "bool(ida_funcs.get_func(0x10638).flags & ida_funcs.FUNC_OUTLINE)";
+        has(
+            &e.ok(&["py", marked]),
+            &[if there { "true" } else { "false" }],
+        );
+    }
+    has(&e.ok("dec twice"), &["return sub_10638(a1, a1);"]);
+}
+
+/// IDA marks them itself in a Mach-O, by their names, and cuts the C off
+/// where one jumps to a function of another file, which it has none of.
+#[test]
+fn code_a_mach_o_outlined() {
+    let e = Env::new(&["outlined_macho.o"]);
+    e.ok("open outlined_macho.o");
+    let c = e.ok("dec _keep");
+    has(
+        &c,
+        &[
+            "while (",
+            " = add(",
+            "tried +",
+            "return ",
+            "OUTLINED_FUNCTION_",
+        ],
+    );
+    e.ok("dec _again"); // which calls itself through one
+}
+
+/// What saves the registers of several functions and gives them back has
+/// names of its own (`OUTLINED_FUNCTION_PROLOG_…`).
+#[test]
+fn outlined_prologs() {
+    let e = Env::new(&["outlined_prologs.o"]);
+    assert_eq!(e.obj("open outlined_prologs.o")["outlined"], 20);
+    let c = e.ok("dec keep");
+    has(
+        &c,
+        &["keep(__int64 a1, __int64 a2, __int64 a3, __int64 a4)\n"],
+    );
+    lacks(&c, &["OUTLINED", "sp value"]);
+}
+
 /// logs.c by GCC and clang: a caller's C has its own parameters alone before
 /// the function with a variable number of arguments it calls was decompiled,
 /// and so has its caller's; also where Hex-Rays saved others before.

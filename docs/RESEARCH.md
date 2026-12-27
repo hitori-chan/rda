@@ -10,6 +10,7 @@ about each.
 | IDA analyses a kext in 8 s, Ghidra in 103 s; rda's passes take 10 s more and recover the 7 functions IDA misses | [IDA and Ghidra](#ida-and-ghidra-on-the-kext) |
 | rda finds 4,708 virtual calls in that kext; tools that follow one of the two forms of a slot's offset find 2,651 | [Virtual calls](#virtual-calls) |
 | Opened by itself, that kext has references at 2 of its 4,778 virtual call sites in IDA, and at 1,398 after rda's passes | [Virtual calls](#virtual-calls) |
+| Where a compiler outlined code (`-Oz`), 712 of 1,025 functions' C has the right parameters in IDA, 996 after rda's passes | [Code a compiler outlined](#code-a-compiler-outlined) |
 | In a stripped Go program 1,173 of 1,187 functions decompile with the right parameters, 420 in plain IDA | [Go programs](#go-programs) |
 | A first search takes seconds to minutes, the next of its kind milliseconds to 1.2 s | [Searches](#searches) |
 | The C `find c` searches differs from a rebuild's in 5 of a kext's 2,715 functions; in 149 if it isn't settled | [`find c`](#find-c) |
@@ -30,6 +31,7 @@ about each.
   calls](#virtual-calls), [Objective-C sends](#objective-c-sends),
   [dispatch tables](#dispatch-tables),
   [prototypes](#prototypes-and-this), [noreturn](#the-noreturn-pass),
+  [code a compiler outlined](#code-a-compiler-outlined),
   [Linux](#linux-programs) and [Windows](#windows-programs) programs,
   [object files](#object-files), [the Linux kernel](#the-linux-kernel)
   and [its own types](#a-kernels-own-types), [raw
@@ -269,6 +271,40 @@ functions whose C has more or fewer parameters than the source:
   which take whatever the argument registers hold.
 - **Fewer** are mostly parameters the function doesn't use, or two that
   the C has as one `__int128`.
+
+### Code a compiler outlined
+
+libgit2 1.5.1 and zlib for AArch64 (clang 23, `-Oz`), 5,200 functions and
+the 2,030 parts the compiler made of them, with its names for these as the
+answers (2026-12-27):
+
+- **The [`outlined` pass](PASSES.md#code-a-compiler-outlined) finds** 1,943
+  of the parts with the names stripped, and takes none of the functions for
+  one. With the names, all but two, which jump back to their callers; IDA
+  marks none.
+- **Where there is none** it marks none: the same sources without
+  outlining at `-O0`, `-O1`, `-O2`, `-Os` and `-Oz` (24,469 functions),
+  and static programs with musl and zstd (2,332). Of the 209,000
+  functions of two kernelcaches short and straight enough, whoever calls
+  them, it takes none that has a name for one, nor any but assembly and
+  obfuscated code (109). It takes an assembly statement in a function of
+  its own for one where that does a compare alone, or leaves its result
+  unused.
+- **The C** of 1,025 functions, held to that of a build without outlining:
+
+| | parameters: equal, fewer, more | as many calls |
+|---|---|---|
+| without the pass | 712, **253**, 60 | 762 |
+| with | 996, **18**, 11 | 994 |
+
+- **An Apple GPU's firmware** (G15C, no names; 961 functions): 157 are
+  parts. Hex-Rays gave 24 of the functions no C, at calls of 15 it could
+  not match with their prototypes; it gives all of them C now. The C of
+  each of the 219 functions that call a part changed.
+- **A display coprocessor's** has 1,181 parts in 17,034 functions. In a
+  kernelcache's 37,048 the pass found two of its own: XNU's assembly,
+  which passes things in registers as it likes.
+- **Time**: 0.5 s for those 17,034 functions.
 
 ### Windows programs
 

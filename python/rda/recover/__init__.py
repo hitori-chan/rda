@@ -5,9 +5,10 @@ each it ran, so opening it again runs only the ones that are new or changed
 (`due`).
 
 What a pass does is said where it is: `memory`, `noreturn`, `functions`,
-`unwind`, `uncalled`, `pointers`, `execs` and `dispatch` here; `relocs`,
-`linux`, `variadic` and `linuxtypes`, which commands use too, beside this
-package; a language's own in its module (`cxx/passes.py`, `golang.py`)."""
+`unwind`, `uncalled`, `outlined`, `pointers`, `execs` and `dispatch` here;
+`relocs`, `linux`, `variadic` and `linuxtypes`, which commands use too,
+beside this package; a language's own in its module (`cxx/passes.py`,
+`golang.py`)."""
 
 import json
 import os
@@ -21,7 +22,7 @@ import ida_netnode
 
 from .. import ctx, hooks, ida, keeper, lang, linux, linuxtypes, origin, relocs, variadic, worker
 from ..registry import command
-from . import dispatch, execs, functions, memory, noreturn, pointers, systables, uncalled, unwind
+from . import dispatch, execs, functions, memory, noreturn, outlined, pointers, systables, uncalled, unwind
 
 NODE = "$ rda"
 
@@ -77,6 +78,8 @@ PASSES = [  # rda's own: name, version, what it does (progress), the pass; the l
     ("pointers", 4, "pointers", pointers.run),
     # 2: two shared parts in one function; 3: those nothing refers to, on more processors
     ("uncalled", 3, "functions nothing calls", uncalled.run),
+    # 2: registers from the instruction, not from IDA; what is no part any more is unmarked
+    ("outlined", 2, "code the compiler outlined", outlined.run),
     # 2: `double` before the `...`; AArch64 with SIMD registers; behind `uncalled`
     ("variadic", 2, "functions with a variable number of arguments", variadic.run),
     ("imports", 1, "other images' addresses", pointers.imports),
@@ -104,6 +107,7 @@ CHANGES = {  # what each of rda's own passes changes of what commands answer (rd
     "btf": {"functions", "types", "refs", "c"},
     "pointers": {"refs", "c"},
     "uncalled": {"functions", "code", "refs", "c"},
+    "outlined": {"functions", "code", "c"},
     "variadic": {"functions", "c"},
     "imports": {"refs", "c", "segments"},
     "slots": {"refs", "functions", "c"},
@@ -130,6 +134,7 @@ SHOWN = (
     "relocations",
     "static_keys",
     "warnings",
+    "outlined",
     "variadic",
     "btf_types",
     "btf_prototypes",
@@ -229,7 +234,7 @@ _AFTER_FIXUPS = ("pointers", "virtual", "types", "calls")
 """The passes that ran on a database's encoded pointers, before `fixups`."""
 
 
-_AFTER_FUNCTIONS = ("variadic", "slots", "virtual", "types", "calls")
+_AFTER_FUNCTIONS = ("outlined", "variadic", "slots", "virtual", "types", "calls")
 """The passes that read the functions a `split` made again: a method in
 one IDA ran into another had no function, no prototype, no `this`."""
 
@@ -246,6 +251,7 @@ _AGAIN = {
     "unwind": ("functions_unwound", _AFTER_FUNCTIONS),
     "split": ("functions_split", _AFTER_FUNCTIONS),
     "uncalled": ("functions_uncalled", _AFTER_FUNCTIONS),
+    "outlined": ("outlined_anew", _AFTER_FUNCTIONS[1:]),
 }
 """What a pass that found something (its stat) makes run again on a database
 that ran the others before: `bss` maps memory words in data may point at,

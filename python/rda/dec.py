@@ -20,6 +20,7 @@ from . import (
     target,
     variadic,
 )
+from .recover import outlined
 from .registry import command
 
 
@@ -232,7 +233,7 @@ def dec(args: dict) -> dict:
             continue
         if note := omitted.left_out(cf):
             ctx.note(note)
-        for note in filter(None, (linux.note(f), variadic.note(f))):
+        for note in filter(None, (linux.note(f), variadic.note(f), outlined.note(f))):
             ctx.note(note)
         if note := inside_note(f):
             ctx.note(note)

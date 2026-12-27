@@ -66,7 +66,7 @@ def run():
     found = {f: Named([takes_text(f, i) for i in range(n)], simd) for f, (n, simd) in find(linux.tracer()).items()}
     found = {f: named for f, named in found.items() if keep(f, named.c())}
     record("pass", {})  # Hex-Rays is asked for its own: none is held
-    _forget_guesses(list(found))
+    forget_guesses(list(found))
     known, late = set(), []
     for f, named in found.items():
         yield
@@ -245,7 +245,7 @@ def _keeps_simd(f: int) -> bool:
     return any(kept(ida.read(s, min(e - s, 512))) for s, e in ida.chunks(f))
 
 
-def _forget_guesses(functions: list[int]) -> None:
+def forget_guesses(functions: list[int]) -> None:
     """The prototypes Hex-Rays guessed for the callers of `functions`, and
     for theirs, before it knew these: it would keep to them."""
     from . import fact, imports

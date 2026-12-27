@@ -884,6 +884,7 @@ python/rda/        the package in IDA
   recover/         the recovery passes: their list and order (__init__)
     flow           branches, calls and the linker's stubs, which the others read
     memory functions unwind uncalled pointers execs   the passes, by what they are of
+    outlined       code a compiler outlined, and the stack of the functions that call it
     unreferenced   the uncalled pass where nothing refers to a function: by where it lies
     gaps insns     the code no function holds; where it goes on from an instruction, on each processor
     noreturn       the noreturn pass, and what shows that a call never returns
