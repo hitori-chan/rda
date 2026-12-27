@@ -516,6 +516,7 @@ fn two_kernelcaches_compared_by_image() {
             "image changed numbers only_here only_there functions only"
         ),
         [
+            "com.test.bare 6 0 1 1 7 -",
             "com.test.one 3 2 1 1 11 -",
             "com.test.old - - - - 1 this",
             "com.test.new - - - - 1 other"
@@ -523,7 +524,7 @@ fn two_kernelcaches_compared_by_image() {
     );
     has(
         &o.err,
-        &["3 images in both: 1 differ, 2 have the same code"],
+        &["4 images in both: 2 differ, 2 have the same code"],
     );
     // one's functions, by the last part of its name: one side's, then the
     // least alike, those with another number last
@@ -553,6 +554,14 @@ fn two_kernelcaches_compared_by_image() {
         ["_field", "Foo::bar", "_callee"]
     );
     assert!(e.rows("-d kc_old diff images two --vs kc_new").is_empty());
+    // functions without symbols, changed and in another order: matched by
+    // what they say, call and are, and how sure that is
+    let rows = e.rows("-d kc_old diff images bare --vs kc_new -f 'confidence >= 0.5'");
+    assert_eq!(rows.len(), 6, "{rows:?}");
+    for r in &rows {
+        assert!(r["name"].as_str().unwrap().starts_with("sub_"), "{r}");
+        assert_ne!(r["name"], r["other"], "{r}");
+    }
     // an alias's file, and the kernelcache beside a database of one
     std::fs::write(
         e.work().join(".rda.toml"),
@@ -562,7 +571,7 @@ fn two_kernelcaches_compared_by_image() {
     std::fs::write(e.work().join("kc_new.com.test.one.i64"), "").unwrap();
     for other in ["kc_new", "kc_new.com.test.one.i64"] {
         let rows = e.rows(&format!("diff images --vs {other} -f changed"));
-        assert_eq!(col(&rows, "image"), ["com.test.one"]);
+        assert_eq!(col(&rows, "image"), ["com.test.bare", "com.test.one"]);
     }
     assert!(e.rows("status").is_empty());
     e.fails("diff images --vs old", 2, &["OTHER is this kernelcache"]);
@@ -570,12 +579,12 @@ fn two_kernelcaches_compared_by_image() {
     e.fails(
         "diff images nope --vs kc_new",
         2,
-        &["no kext \"nope\" (5 kexts"],
+        &["no kext \"nope\" (6 kexts"],
     );
     e.fails(
         "diff images test --vs kc_new",
         2,
-        &["4 kexts match \"test\""],
+        &["5 kexts match \"test\""],
     );
 }
 

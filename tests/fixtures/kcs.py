@@ -1,11 +1,13 @@
 """rda test fixture: two builds of a kernelcache for `diff images`, arm64e
-MH_FILESETs of a kernel and three kexts. `com.test.one` has a function for
+MH_FILESETs of a kernel and four kexts. `com.test.one` has a function for
 each way to differ, or not to, `com.test.two` is the same code elsewhere,
-and each build has a kext of its own.
+`com.test.bare` has functions without symbols, changed and in another
+order, and each build has a kext of its own.
 
 Built with: python tests/fixtures/kcs.py tests/fixtures/kc_old tests/fixtures/kc_new
 """
 
+import collections
 import functools
 import struct
 import sys
@@ -29,6 +31,10 @@ def ldr(reg, base, offset):  # LDR X
 
 def movz(reg, value):
     return 0x52800000 | value << 5 | reg
+
+
+def add(reg, base, value):  # ADD X
+    return 0x91000000 | value << 10 | base << 5 | reg
 
 
 def cbz(reg, words):
@@ -63,20 +69,64 @@ def one(new, data, stub):
     return out
 
 
-def image(at, functions, slots) -> tuple[bytes, dict[str, int]]:
-    """An image at file offset `at`: a header page, a page of data (its
-    stubs' slots first), a page of code (its stubs first)."""
+TEXTS = [b"the queue is full", b"no memory for a ring"]
+
+
+def bare(new, data, code):
+    """`com.test.bare`'s functions, whose labels start with `-`: no
+    symbols. What tells each in the other build, where its code is another
+    and its place too: a text it alone has, the slot of a vtable its
+    discriminator signs, the one that calls it."""
+    text = data - 0x1000 + 0x800
+
+    def body(seed, more, *calls, says=None):
+        """Code of its own, `more` of it in the new build."""
+
+        def make(a, at):
+            out = [add(i % 7, (seed + i) % 5, seed * 16 + i) for i in range(8)]
+            if says is not None:
+                address = text + 32 * says
+                out += [adrp(0, a + 4 * len(out), address), add(0, 0, address & 0xFFF)]
+            for i, to in enumerate(calls):
+                out += [bl(a + 4 * len(out), at[to]), add(9, 9, seed + i)]
+            return out + [ldr(8, 8, 8 * (seed + i)) for i in range(more if new else 1)] + [RET]
+
+        return make
+
+    out = [
+        ("-full", body(1, 3, says=0)),
+        ("-caller", body(3, 4, "-called", "-full")),
+        ("-called", body(5, 6)),
+        ("-reset", body(7, 5)),
+        ("-start", body(9, 7)),
+        ("-ring", body(11, 5, says=1)),
+    ]
+    if new:
+        return [("-added", lambda a, _: [movz(i, 0x700 + i) for i in range(9)] + [RET]), *reversed(out)]
+    return [*out, ("-gone", lambda a, _: [0xCB000000 | i << 16 | i for i in range(9)] + [RET])]
+
+
+def image(at, functions, slots, texts=(), vtable=()) -> tuple[bytes, dict[str, int]]:
+    """An image at file offset `at`: a header page (`texts` in it), a page
+    of data (its stubs' slots first, then a `vtable`: functions' labels and
+    their discriminators), a page of code (its stubs first)."""
     data, code = BASE + at + 0x1000, BASE + at + 0x2000
     words, symbols, starts = [], [], []
     for i in range(len(slots)):  # ADRP X17; ADD X17, X17, #slot; LDR X16, [X17]; BRAA X16, X17
         words += [adrp(17, code + 16 * i, data), 0x91000000 | 8 * i << 10 | 17 << 5 | 17, 0xF9400230, 0xD71F0A11]
     stubs = 4 * len(words)
-    for name, make in functions(data, code):
-        a = code + 4 * len(words)
-        starts.append(a)
-        if name:
-            symbols.append((name, a))
-        words += make(a)
+    made, labels = functions(data, code), {}
+    for sized in (True, False):  # how long each is, then what it calls
+        del words[stubs // 4 :]
+        for name, make in made:
+            a = labels[name] = code + 4 * len(words)
+            words += make(a, collections.defaultdict(lambda: code) if sized else labels) if vtable else make(a)
+            if sized:
+                starts.append(a)
+                if name and name[0] != "-":
+                    symbols.append((name, a))
+    if vtable:
+        symbols.append(("__ZTV3Dev", data + 0x100))
     code_bytes = struct.pack(f"<{len(words)}I", *words)
 
     strtab, nlist = b"\0", b""
@@ -114,13 +164,17 @@ def image(at, functions, slots) -> tuple[bytes, dict[str, int]]:
         )
         return head + body
 
+    consts = []
+    if vtable:
+        consts = [("__const", data + 0x100, 16 + 8 * len(vtable), at + 0x1100, 0)]
+    header = [("__cstring", BASE + at + 0x800, 32 * len(texts), at + 0x800, 2)] if texts else []
     text = [("__text", code + stubs, len(code_bytes) - stubs, at + 0x2000 + stubs, 0x80000400)]
     if stubs:
         text.append(("__auth_stubs", code, stubs, at + 0x2000, 0x80000408))
     link = at + 0x3000
     commands = [
-        segment("__TEXT", BASE + at, at),
-        segment("__DATA_CONST", data, at + 0x1000),
+        segment("__TEXT", BASE + at, at, header),
+        segment("__DATA_CONST", data, at + 0x1000, consts),
         segment("__TEXT_EXEC", code, at + 0x2000, text),
         struct.pack("<IIIIII", 0x2, 24, link, len(symbols), link + len(nlist), len(strtab)),
         struct.pack("<IIII", 0x26, 16, link + len(nlist) + len(strtab), len(uleb)),
@@ -131,6 +185,10 @@ def image(at, functions, slots) -> tuple[bytes, dict[str, int]]:
     out[len(head) : len(head) + sum(map(len, commands))] = b"".join(commands)
     for i, target in enumerate(slots):  # a chained pointer: 30 bits past the base, authenticated
         struct.pack_into("<Q", out, 0x1000 + 8 * i, 0x8011000000000000 | target - BASE)
+    for i, (label, disc) in enumerate(vtable):
+        struct.pack_into("<Q", out, 0x1110 + 8 * i, 0x8001000000000000 | disc << 32 | labels[label] - BASE)
+    for i, t in enumerate(texts):
+        out[0x800 + 32 * i : 0x800 + 32 * i + len(t)] = t
     out[0x2000 : 0x2000 + len(code_bytes)] = code_bytes
     out[0x3000 : 0x3000 + len(linkedit)] = linkedit
     return bytes(out), dict(symbols)
@@ -149,15 +207,22 @@ def own(data, code):
 
 
 def build(new) -> bytes:
-    order = ["com.apple.kernel", "com.test.one", "com.test.two", "com.test.new" if new else "com.test.old"]
+    order = ["com.apple.kernel", "com.test.one", "com.test.two", "com.test.bare"]
     if new:
         order[1:3] = order[2:0:-1]  # another place for each
+    order.append("com.test.new" if new else "com.test.old")
     images, at, known = [], 0x4000, {}
     for name in order:
         slots, make = [], {"com.apple.kernel": kernel, "com.test.two": two}.get(name, own)
         if name == "com.test.one":
             slots, make = [known["_IOLog"], known["_panic"]], functools.partial(one, new)
-        body, symbols = image(at, make, slots)
+        more = ()
+        if name == "com.test.bare":
+            make = functools.partial(bare, new)
+            methods = [("-reset", 0x5A17), ("-start", 0xB2C6)]
+            # in the new build a slot of its own comes first
+            more = TEXTS, [("-added", 0x1111), *methods] if new else methods
+        body, symbols = image(at, make, slots, *more)
         known |= symbols
         images.append((name, at, body))
         at += len(body)

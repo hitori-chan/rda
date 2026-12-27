@@ -14,7 +14,7 @@ about each.
 | In a stripped Go program 1,173 of 1,187 functions decompile with the right parameters, 420 in plain IDA | [Go programs](#go-programs) |
 | A first search takes seconds to minutes, the next of its kind milliseconds to 1.2 s | [Searches](#searches) |
 | The C `find c` searches differs from a rebuild's in 5 of a kext's 2,715 functions; in 149 if it isn't settled | [`find c`](#find-c) |
-| Two kernelcaches are compared from their files in 0.4 s, without IDA | [Diffing](#diffing) |
+| Two releases' kernelcaches, 200,000 functions each, are compared from their files in 8 to 13 s, without IDA | [Diffing](#diffing) |
 | Of 97 real databases, 54 hold no work by rda 0.45, 24 by 0.44 | [What counts as work](#what-counts-as-work) |
 | Without its relocations applied, a RISC-V object file's branches go to themselves; with them, zlib's C is that of a build that needs none | [Object files](#object-files) |
 | In a Linux kernel module 1,559 of 1,799 traced functions have no parameter in IDA's C, 85 with rda's `linux` pass | [The Linux kernel](#the-linux-kernel) |
@@ -758,12 +758,26 @@ research](https://github.com/hitori-chan/gd/blob/main/docs/RESEARCH.md#matching-
   address. A Lua moved to another base has no changed function.
 - **A kext by itself has a lopsided call graph**, since its calls into
   the kernel go nowhere: diff databases made from kernelcaches.
-- **Two kernelcaches from the files** (`diff images`, macOS 27.2 and
-  27.3): 355 images, 244,000 functions, 0.4 s.
-  - 89 images differ and 266 have the same code; none of the 98 with the
-    same UUID is listed.
-  - 4,900 of the 10,124 functions that changed differ in numbers alone,
-    a source line's (the Wi-Fi core's: 718 of 727).
+- **Two kernelcaches from the files** (`diff images`), on a busy machine:
+
+  | | macOS 14.8.3 and 15.3 | 15.3 and 27.3 |
+  |---|---|---|
+  | images in both | 358 | 341 |
+  | functions in them, here and there | 197,848, 207,777 | 202,876, 240,648 |
+  | functions of the first without a match | 6,578 | 15,141 |
+  | by symbol, code and place alone | 11,483 | 27,134 |
+  | the same of the kernel's 22,000 | 298 (3,591) | 2,300 (11,200) |
+  | time, memory | 8 to 11 s, 1.3 GB | 9 to 13 s, 1.5 GB |
+
+  - Half the symbols both builds have hidden, in the kernel and seven
+    kexts of three pairs of releases: 82 % (IO80211Family) to 100 % of the
+    functions they name are found, and at most 0.4 % of an image's matches
+    are contradicted by one. The kernel with no symbol at all: 89 to
+    91 %, and 0.3 %.
+  - 11,554 of the 61,534 functions that changed from 14.8.3 to 15.3 differ
+    in numbers alone, a source line's most often.
+  - From macOS 27.2 to 27.3, 89 images differ and 266 have the same code;
+    none of the 98 with the same UUID is listed.
   - What each instruction writes, checked against Capstone on 14.1
     million: alike but for what Capstone lists as written by `CMP` and
     `TST`, and leaves out of atomics and `ADDS`.

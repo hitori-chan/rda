@@ -672,9 +672,15 @@ to. A pair's matches (`matches.rs`) are kept for the saves they are of.
   registers are decoded (`after`): one missed would hide a member that
   moved.
 
-Functions are paired by symbol and code, by symbol, by code, then by
-place between two paired already when at least half alike. The number a
-link gives a local symbol's copy (`….4105`) pairs nothing.
+A symbol both have pairs two functions, and so does code that one
+function on each side has. The number a link gives a local symbol's copy
+(`….4105`) pairs nothing. For an image with functions left on both sides
+the file gives the fingerprint `diff prog` has from IDA (`program.rs`):
+the same masked instructions, the calls through stubs, the texts and the
+data an `ADRP` leads to, the function pointers and the signed slots of
+the vtables that have a symbol. The same matcher finds the rest, and what
+it is less sure of than 0.5 stays without a match. Copies of one code
+left over are paired in order: that says nothing changed.
 
 ## GUI plugin
 

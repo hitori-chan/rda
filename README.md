@@ -60,7 +60,7 @@ IDA's GUI.
   it on a fresh database.
 - **[Builds compared](docs/GUIDE.md#compare-two-builds)**: every
   function matched with another build's, stripped or not, and two whole
-  kernelcaches in under a second.
+  kernelcaches in seconds, without IDA.
 - **[Python](docs/GUIDE.md#script-with-python)** when no command answers:
   `rda py 'CODE'` runs in the database's IDA process, and prints rows as
   the commands do.

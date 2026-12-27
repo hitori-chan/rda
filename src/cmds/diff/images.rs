@@ -61,7 +61,7 @@ pub(super) fn diff_images(
     let (a, b) = kcdiff::read(&here, &there).map_err(|e| usage(e.to_string()))?;
     if let Some(name) = image {
         let name = *crate::kc::named(&kcdiff::either(&a, &b), |n| n, name)?;
-        let c = kcdiff::compare(a.functions(name), b.functions(name));
+        let c = kcdiff::compare(&a, &b, name);
         say::note(
             app.cli.quiet,
             &format!(

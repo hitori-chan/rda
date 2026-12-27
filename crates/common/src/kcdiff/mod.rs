@@ -6,13 +6,17 @@
 
 mod cache;
 mod code;
+mod program;
 mod rows;
 
 pub use cache::{Cache, Function};
 pub use rows::{Images, functions, images};
 
+use crate::matching::fingerprint::Program;
+use crate::matching::matcher::matched_from;
 use code::{branch, number};
-use std::collections::{BTreeSet, HashMap};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use std::collections::BTreeSet;
 use std::hash::Hash;
 use std::io::Result;
 use std::path::Path;
@@ -29,11 +33,21 @@ pub enum Change {
     Numbers(Vec<(String, String)>),
 }
 
+/// A function that differs from its match.
+#[derive(Debug)]
+pub struct Changed {
+    pub here: Function,
+    pub there: Function,
+    pub how: Change,
+    /// How sure the match is, when neither a symbol nor the code says it.
+    pub confidence: Option<f64>,
+}
+
 /// An image's functions in both, paired.
 #[derive(Debug, Default)]
 pub struct Compared {
     /// Those that differ.
-    pub changed: Vec<(Function, Function, Change)>,
+    pub changed: Vec<Changed>,
     pub only_a: Vec<Function>,
     pub only_b: Vec<Function>,
     /// How many are the same.
@@ -78,7 +92,7 @@ impl Function {
             return 1.0;
         }
         let kind = |w: u32| branch(w, 0).map_or(w, |(_, mask)| w & !mask);
-        let mut count: HashMap<u32, i32> = HashMap::new();
+        let mut count: HashMap<u32, i32> = HashMap::default();
         for &w in &self.words {
             *count.entry(kind(w)).or_default() += 1;
         }
@@ -99,101 +113,188 @@ impl Function {
     }
 }
 
-/// Pairs an image's functions in two builds: by symbol and code, by symbol,
-/// by code, then by place, one between two functions paired already.
+/// The functions of the image `name` in two builds, paired.
 #[must_use]
-pub fn compare(a: Vec<Function>, b: Vec<Function>) -> Compared {
-    let mut to = vec![None; a.len()];
-    let mut taken = vec![false; b.len()];
-    alike(&a, &b, &mut to, &mut taken, false, |f| {
-        f.key.as_ref().map(|k| (k, &f.words))
-    });
-    // the compiler numbers a function's cold parts, in order
-    alike(&a, &b, &mut to, &mut taken, false, |f| {
-        f.name.as_ref().filter(|n| n.contains(".cold."))
-    });
-    alike(&a, &b, &mut to, &mut taken, false, |f| f.key.as_ref());
-    alike(&a, &b, &mut to, &mut taken, false, |f| {
-        Some((&f.words, &f.calls))
-    });
-    placed(&a, &b, &mut to, &mut taken);
-    // copies of the same code, more of them on one side
-    alike(&a, &b, &mut to, &mut taken, true, |f| Some(&f.words));
-    let mut out = Compared::default();
-    let mut there: Vec<Option<Function>> = b.into_iter().map(Some).collect();
-    for (f, j) in a.into_iter().zip(to) {
-        match j.and_then(|j: usize| there[j].take()) {
-            None => out.only_a.push(f),
-            Some(g) => match f.change(&g) {
-                None => out.same += 1,
-                Some(c) => out.changed.push((f, g, c)),
-            },
-        }
+pub fn compare(a: &Cache, b: &Cache, name: &str) -> Compared {
+    let mut p = Pairs::new(a.functions(name), b.functions(name));
+    if p.open() > 0 {
+        p.matched(&a.program(name), &b.program(name));
     }
-    out.only_b = there.into_iter().flatten().collect();
-    out
+    p.done()
 }
 
-/// Pairs, in order, the functions left that have the same `key`, as many
-/// on both sides (`any`: however many).
-fn alike<'a, K: Eq + Hash>(
-    a: &'a [Function],
-    b: &'a [Function],
-    to: &mut [Option<usize>],
-    taken: &mut [bool],
-    any: bool,
-    key: impl Fn(&'a Function) -> Option<K>,
-) {
-    let mut left: HashMap<K, (Vec<usize>, Vec<usize>)> = HashMap::new();
-    for (i, f) in a.iter().enumerate().filter(|(i, _)| to[*i].is_none()) {
-        if let Some(k) = key(f) {
-            left.entry(k).or_default().0.push(i);
-        }
+/// How many functions a key has on each side, for `Pairs::alike` to pair
+/// them in order.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Count {
+    One,
+    Equal,
+    Any,
+}
+
+/// A match under this is a guess: `diff prog` marks it, no address goes
+/// through it, and here it is none.
+const SURE: f64 = 0.5;
+
+/// An image's functions in two builds, on the way to being paired.
+struct Pairs {
+    a: Vec<Function>,
+    b: Vec<Function>,
+    /// For each of `a`, which of `b` it is; how sure, if only alike.
+    to: Vec<Option<(usize, Option<f64>)>>,
+    taken: Vec<bool>,
+    /// The symbols both have, as `Function::key` has them.
+    both: HashSet<String>,
+}
+
+impl Pairs {
+    /// Those told by a symbol, or by code that no other function has.
+    fn new(a: Vec<Function>, b: Vec<Function>) -> Self {
+        let keys = |f: &[Function]| -> HashSet<String> {
+            f.iter().filter_map(|f| f.key.clone()).collect()
+        };
+        let mut p = Self {
+            both: keys(&a).intersection(&keys(&b)).cloned().collect(),
+            to: vec![None; a.len()],
+            taken: vec![false; b.len()],
+            a,
+            b,
+        };
+        p.take(p.alike(Count::One, |f| f.key.as_ref().map(|k| (k, &f.words))));
+        // the compiler numbers a function's cold parts, in order
+        p.take(p.alike(Count::Equal, |f| {
+            f.name.as_ref().filter(|n| n.contains(".cold."))
+        }));
+        p.take(p.alike(Count::One, |f| f.key.as_ref()));
+        p.take(p.code(Count::One));
+        p
     }
-    for (j, f) in b.iter().enumerate().filter(|(j, _)| !taken[*j]) {
-        if let Some(here) = key(f).and_then(|k| left.get_mut(&k)) {
-            here.1.push(j);
-        }
+
+    /// Pairs of the same code. A symbol both have tells its own function:
+    /// another's of that code is a copy at most.
+    fn code(&self, count: Count) -> Vec<(usize, usize)> {
+        self.alike(count, |f| {
+            let told = f.key.as_ref().filter(|k| self.both.contains(*k));
+            Some((told, &f.words, &f.calls))
+        })
     }
-    for (here, there) in left.into_values() {
-        if any || here.len() == there.len() {
-            for (i, j) in here.into_iter().zip(there) {
-                to[i] = Some(j);
-                taken[j] = true;
+
+    /// How many more pairs there can be.
+    fn open(&self) -> usize {
+        let paired = self.to.iter().flatten().count();
+        self.a.len().min(self.b.len()) - paired
+    }
+
+    /// Pairs, by all else the two fingerprints tell, what is left; then those
+    /// of one symbol, and, in order, copies of the same code.
+    fn matched(&mut self, a: &Program, b: &Program) {
+        let known: Vec<(usize, usize)> = (self.to.iter().enumerate())
+            .filter_map(|(i, j)| Some((i, (*j)?.0)))
+            .collect();
+        for m in matched_from(a, b, &known).functions {
+            if self.to[m.a].is_none() && !self.taken[m.b] && m.confidence >= SURE {
+                self.to[m.a] = Some((m.b, Some(m.confidence)));
+                self.taken[m.b] = true;
             }
         }
+        self.namesakes();
+        self.take(self.code(Count::Any));
     }
-}
 
-/// Pairs the functions left between two neighbours whose matches are
-/// neighbours too, as many on both sides and half alike or more.
-fn placed(a: &[Function], b: &[Function], to: &mut [Option<usize>], taken: &mut [bool]) {
-    let mut i = 0;
-    while i < a.len() {
-        if to[i].is_some() {
-            i += 1;
-            continue;
-        }
-        let end = (i..a.len()).find(|&k| to[k].is_some()).unwrap_or(a.len());
-        let from = if i == 0 {
-            0
-        } else {
-            to[i - 1].map_or(0, |j| j + 1)
-        };
-        let until = if end == a.len() {
-            b.len()
-        } else {
-            to[end].unwrap_or(0)
-        };
-        if until.checked_sub(from) == Some(end - i) && !taken[from..until].contains(&true) {
-            for (i, j) in (i..end).zip(from..until) {
-                if a[i].similarity(&b[j]) >= 0.5 {
-                    to[i] = Some(j);
-                    taken[j] = true;
+    /// Pairs the functions left of a symbol that as many have in both (each
+    /// file's own `init`), the most alike first.
+    fn namesakes(&mut self) {
+        for (here, there) in self.left(Count::Equal, |f| f.key.as_ref()) {
+            let one =
+                |of: &[Function], at: &[usize]| at.iter().all(|&i| of[i].words == of[at[0]].words);
+            // copies on a side: the one is as good as the other
+            let sure = one(&self.a, &here) || one(&self.b, &there);
+            let mut all: Vec<(f64, usize, usize)> = (here.iter())
+                .flat_map(|&i| there.iter().map(move |&j| (i, j)))
+                .map(|(i, j)| (self.a[i].similarity(&self.b[j]), i, j))
+                .filter(|(alike, ..)| sure || *alike >= SURE)
+                .collect();
+            all.sort_by(|x, y| y.0.total_cmp(&x.0).then((x.1, x.2).cmp(&(y.1, y.2))));
+            for (alike, i, j) in all {
+                if self.to[i].is_none() && !self.taken[j] {
+                    self.to[i] = Some((j, (!sure).then_some(alike)));
+                    self.taken[j] = true;
                 }
             }
         }
-        i = end;
+    }
+
+    /// Pairs, in order, the functions left that have the same `key`, when
+    /// as many as `count` says do.
+    fn alike<'a, K: Eq + Hash>(
+        &'a self,
+        count: Count,
+        key: impl Fn(&'a Function) -> Option<K>,
+    ) -> Vec<(usize, usize)> {
+        (self.left(count, key).into_iter())
+            .flat_map(|(here, there)| here.into_iter().zip(there))
+            .collect()
+    }
+
+    fn take(&mut self, pairs: Vec<(usize, usize)>) {
+        for (i, j) in pairs {
+            self.to[i] = Some((j, None));
+            self.taken[j] = true;
+        }
+    }
+
+    /// The functions left, here and there, by `key`, where as many as
+    /// `count` says have it.
+    fn left<'a, K: Eq + Hash>(
+        &'a self,
+        count: Count,
+        key: impl Fn(&'a Function) -> Option<K>,
+    ) -> Vec<(Vec<usize>, Vec<usize>)> {
+        let mut left: HashMap<K, (Vec<usize>, Vec<usize>)> = HashMap::default();
+        for (i, f) in self.a.iter().enumerate() {
+            if self.to[i].is_none()
+                && let Some(k) = key(f)
+            {
+                left.entry(k).or_default().0.push(i);
+            }
+        }
+        for (j, f) in self.b.iter().enumerate() {
+            if !self.taken[j]
+                && let Some(here) = key(f).and_then(|k| left.get_mut(&k))
+            {
+                here.1.push(j);
+            }
+        }
+        (left.into_values())
+            .filter(|(here, there)| match count {
+                Count::One => here.len() == 1 && there.len() == 1,
+                Count::Equal => here.len() == there.len(),
+                Count::Any => true,
+            })
+            .collect()
+    }
+
+    fn done(self) -> Compared {
+        let mut out = Compared::default();
+        let mut there: Vec<Option<Function>> = self.b.into_iter().map(Some).collect();
+        for (here, to) in self.a.into_iter().zip(self.to) {
+            let Some((there, confidence)) = to.and_then(|(j, sure)| Some((there[j].take()?, sure)))
+            else {
+                out.only_a.push(here);
+                continue;
+            };
+            match here.change(&there) {
+                None => out.same += 1,
+                Some(how) => out.changed.push(Changed {
+                    here,
+                    there,
+                    how,
+                    confidence,
+                }),
+            }
+        }
+        out.only_b = there.into_iter().flatten().collect();
+        out
     }
 }
 

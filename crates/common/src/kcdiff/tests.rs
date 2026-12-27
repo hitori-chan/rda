@@ -4,17 +4,17 @@ use super::*;
 const OLD: &[u8] = include_bytes!("../../../../tests/fixtures/kc_old");
 const NEW: &[u8] = include_bytes!("../../../../tests/fixtures/kc_new");
 
-fn one(d: &[u8]) -> Vec<Function> {
-    Cache::parse(d.to_vec()).unwrap().functions("com.test.one")
+fn both() -> (Cache, Cache) {
+    let read = |d: &[u8]| Cache::parse(d.to_vec()).unwrap();
+    (read(OLD), read(NEW))
 }
 
 #[test]
 fn two_builds_of_an_image() {
-    let c = compare(one(OLD), one(NEW));
-    let mut changed: Vec<(String, &Change)> = c
-        .changed
-        .iter()
-        .map(|(f, _, how)| (f.name.clone().unwrap(), how))
+    let (a, b) = both();
+    let c = compare(&a, &b, "com.test.one");
+    let mut changed: Vec<(String, &Change)> = (c.changed.iter())
+        .map(|c| (c.here.name.clone().unwrap(), &c.how))
         .collect();
     changed.sort_by(|x, y| x.0.cmp(&y.0));
     let numbers = |a: &str, b: &str| Change::Numbers(vec![(a.into(), b.into())]);
@@ -35,6 +35,61 @@ fn two_builds_of_an_image() {
     // a page read in another block, a jump table's cases, a link's
     // number, no symbol, a cold part
     assert_eq!(c.same, 5);
+}
+
+/// Which function of `com.test.bare` it is, in either build: its first
+/// instruction, `ADD X0, Xn, #16 * …`, says.
+fn seed(f: &Function) -> u32 {
+    f.words[0] >> 10 & 0xfff
+}
+
+#[test]
+fn functions_without_symbols_that_changed_and_moved() {
+    let (a, b) = both();
+    let c = compare(&a, &b, "com.test.bare");
+    let mut pairs: Vec<(u32, u32)> = (c.changed.iter())
+        .map(|c| (seed(&c.here), seed(&c.there)))
+        .collect();
+    pairs.sort_unstable();
+    assert_eq!(pairs.len(), 6);
+    assert!(pairs.iter().all(|(a, b)| a == b), "{pairs:?}");
+    assert!(c.changed.iter().all(|c| c.confidence >= Some(SURE)));
+    assert_eq!((c.only_a.len(), c.only_b.len(), c.same), (1, 1, 0));
+    let rows = functions(&c, |at| format!("sub_{at:X}"));
+    let sure = |r: &serde_json::Value| r["confidence"].as_f64();
+    assert_eq!(rows.iter().filter_map(sure).count(), 6, "{rows:?}");
+}
+
+#[test]
+fn what_an_image_tells_of_its_functions() {
+    let (_, b) = both();
+    let p = b.program("com.test.bare");
+    // the texts, by the code that says them
+    let texts: Vec<Option<u32>> = (p.functions.iter())
+        .flat_map(|f| f.refs.iter().filter_map(|(_, to)| p.data.get(to)))
+        .map(|d| d.text)
+        .collect();
+    assert_eq!(texts.len(), 2);
+    assert!(texts[0].is_some() && texts[1].is_some() && texts[0] != texts[1]);
+    // -caller's calls of -called and -full
+    let at: Vec<u64> = p.functions.iter().map(|f| f.at).collect();
+    let calls = |i: usize| -> Vec<u64> { p.functions[i].refs.iter().map(|r| r.1).collect() };
+    assert_eq!(calls(5), [at[4], at[6]]);
+    // the slots of its vtable, and who signs them
+    let slot = |i: usize, disc: u16| (Some(at[i]), Some(disc));
+    assert_eq!(p.vtables.len(), 1);
+    assert_eq!(p.vtables[0].class, "3Dev");
+    assert_eq!(
+        p.vtables[0].slots,
+        [slot(0, 0x1111), slot(3, 0x5a17), slot(2, 0xb2c6)]
+    );
+    assert_eq!(p.pointers.len(), 3);
+    // a call through a stub is one of what the stub jumps to
+    let p = b.program("com.test.one");
+    let line = p.functions.iter().find(|f| f.name == "_line").unwrap();
+    let to = &p.data[&line.refs[0].1];
+    assert_eq!(to.symbols, ["_IOLog"]);
+    assert!(b.program("com.test.none").functions.is_empty());
 }
 
 #[test]
@@ -77,11 +132,78 @@ fn a_loop_on_itself_is_no_call() {
     let (hang, jump) = (f(0x1400_0000, None), f(0x1400_0040, Some("_reboot")));
     assert_eq!(hang.words, jump.words);
     for (a, b) in [(&hang, &jump), (&jump, &hang)] {
-        let c = compare(vec![a.clone()], vec![b.clone()]);
-        assert_eq!((c.same, &c.changed[0].2), (0, &Change::Calls));
+        let c = Pairs {
+            to: vec![Some((0, None))],
+            taken: vec![true],
+            a: vec![a.clone()],
+            b: vec![b.clone()],
+            both: HashSet::default(),
+        }
+        .done();
+        assert_eq!((c.same, &c.changed[0].how), (0, &Change::Calls));
     }
     assert_eq!(hang.change(&f(0x1400_0040, None)), Some(Change::Calls));
     assert_eq!(jump.change(&f(0x1400_0080, Some("_reboot"))), None);
+}
+
+fn named(name: &str, words: &[u32]) -> Function {
+    Function {
+        name: Some(name.to_string()),
+        key: cache::key(name),
+        words: words.to_vec(),
+        ..Function::default()
+    }
+}
+
+/// What each of `a` is in `b`, once symbols and code have told theirs.
+fn told(a: Vec<Function>, b: Vec<Function>) -> Vec<Option<(usize, Option<f64>)>> {
+    let blank = |n: usize| Program {
+        functions: vec![Default::default(); n],
+        ..Program::default()
+    };
+    let (here, there) = (blank(a.len()), blank(b.len()));
+    let mut p = Pairs::new(a, b);
+    p.matched(&here, &there);
+    p.to
+}
+
+/// `set` and `clear` have the same code: neither is the other because one
+/// of each is gone.
+#[test]
+fn a_symbol_both_have_is_not_anothers() {
+    let code = &[0xd503_245f, 0x5280_0000, 0xd65f_03c0];
+    let (set, clear) = (named("_set", code), named("_clear", code));
+    let twice = |f: &Function| vec![f.clone(), f.clone()];
+    let both = |x: &Function, y: &Function| [twice(x), vec![y.clone()]].concat();
+    let to = told(both(&set, &clear), both(&clear, &set));
+    // two of `_set` here, one there
+    assert_eq!(to, [Some((2, None)), None, Some((0, None))]);
+    // what has no symbol on a side may be either's
+    let to = told(vec![set], vec![named("", code)]);
+    assert_eq!(to, [Some((0, None))]);
+}
+
+/// Each file's own `init`: the most alike are the same, wherever they are.
+#[test]
+fn namesakes_by_likeness() {
+    let long: Vec<u32> = (0..40).map(|i| 0x9100_0000 | i << 10).collect();
+    let (mut longer, short) = (long.clone(), vec![0x5280_0000, 0xd65f_03c0, 0xd503_201f]);
+    longer.push(0xd503_201f);
+    let mut shorter = short.clone();
+    shorter.pop();
+    let a = vec![named("_init", &long), named("_init", &short)];
+    let to = told(
+        a.clone(),
+        vec![named("_init", &shorter), named("_init", &longer)],
+    );
+    assert_eq!(to.iter().map(|t| t.unwrap().0).collect::<Vec<_>>(), [1, 0]);
+    assert!(to.iter().all(|t| t.unwrap().1.unwrap() > SURE));
+    // nothing alike: no telling which is which
+    let other = |w: u32| named("_init", &[w; 30]);
+    assert_eq!(
+        told(a, vec![other(0xb900_0000), other(0xf900_0000)]),
+        [None, None]
+    );
 }
 
 trait Mask {
@@ -130,19 +252,32 @@ fn what_an_instruction_writes() {
 
 #[test]
 fn a_broken_file_is_read_without_a_panic() {
-    for at in (0..0x400).chain(0x8000..0x8400).chain(0xb000..0xb200) {
+    // the headers, and the bare image's functions, vtable and symbols
+    let places: Vec<usize> = [
+        0..0x400,
+        0x8000..0x8400,
+        0xb000..0xb200,
+        0x10000..0x10300,
+        0x11100..0x11130,
+        0x13000..0x13080,
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    crate::matching::each(&places, |&at| {
         for value in [0, 0x7f, 0xff] {
             let mut d = OLD.to_vec();
             d[at] = value;
             if let Ok(c) = Cache::parse(d) {
-                let names: Vec<String> = c.images().map(str::to_string).collect();
-                for n in names {
-                    let f = c.functions(&n);
-                    assert_eq!(compare(f.clone(), f).only_a, []);
+                for n in c.images() {
+                    let f = c.functions(n);
+                    assert_eq!(f.len(), c.program(n).functions.len());
+                    let known = Pairs::new(f.clone(), f);
+                    assert_eq!(known.done().changed.len(), 0);
                 }
             }
         }
-    }
+    });
     assert!(Cache::parse(OLD[..0x100].to_vec()).is_err());
     assert!(Cache::parse(b"\x7fELF".to_vec()).is_err());
 }

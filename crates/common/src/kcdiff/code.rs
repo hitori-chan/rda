@@ -46,9 +46,15 @@ pub(super) fn masked(mut words: Vec<u32>, at: u64) -> (Vec<u32>, Vec<u64>) {
     (words, out)
 }
 
+/// The page an `ADRP` at `at` makes.
+pub(super) fn page_of(w: u32, at: u64) -> u64 {
+    let pages = i64::from((w >> 5 & 0x7_ffff) << 2 | w >> 29 & 3) << 43 >> 43;
+    (at & !0xfff).wrapping_add_signed(pages << 12)
+}
+
 /// `w` takes the low 12 bits of an address: `ADD X, X, #imm`, or a load or
 /// store with an unsigned offset.
-fn in_page(w: u32) -> bool {
+pub(super) fn in_page(w: u32) -> bool {
     w & 0xffc0_0000 == 0x9100_0000 || w & 0x3b00_0000 == 0x3900_0000
 }
 

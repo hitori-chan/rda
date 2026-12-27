@@ -1,10 +1,11 @@
 //! A kernelcache file's images, and their functions.
 
-use std::collections::{BTreeMap, HashMap};
+use rustc_hash::FxHashMap as HashMap;
+use std::collections::BTreeMap;
 use std::io::{Error, Result};
 use std::path::Path;
 
-use super::code::masked;
+use super::code::{masked, page_of};
 use crate::kc;
 use crate::macho::{self, load_commands, u32_le, u64_le};
 use crate::matching::symbols::{numbered, symbol_key};
@@ -16,11 +17,11 @@ const SYMBOL_STUBS: u32 = 8;
 
 /// A kernelcache file, read.
 pub struct Cache {
-    data: Vec<u8>,
+    pub(super) data: Vec<u8>,
     /// Its images (the kernel, the kexts) and where their headers are.
     pub(super) images: BTreeMap<String, usize>,
     /// Where its chained pointers count from.
-    base: u64,
+    pub(super) base: u64,
     /// Every image's symbols by address.
     pub(super) names: HashMap<u64, String>,
 }
@@ -39,14 +40,24 @@ pub struct Function {
     pub(super) calls: Vec<Option<String>>,
 }
 
-struct Section {
-    address: u64,
-    offset: usize,
-    size: usize,
-    stubs: bool,
+/// A section with bytes in the file.
+pub(super) struct Section {
+    pub(super) address: u64,
+    pub(super) offset: usize,
+    pub(super) size: usize,
+    /// Its type (`S_CSTRING_LITERALS`).
+    pub(super) kind: u32,
+    /// It holds instructions.
+    pub(super) code: bool,
 }
 
-struct Segment {
+impl Section {
+    fn stubs(&self) -> bool {
+        self.code && self.kind == SYMBOL_STUBS
+    }
+}
+
+pub(super) struct Segment {
     address: u64,
     offset: usize,
     size: usize,
@@ -87,9 +98,36 @@ impl Cache {
             return Vec::new();
         };
         let (sections, segments) = layout(&self.data, at);
-        let starts = self.starts(at, &segments);
+        let function = |(a, words): (u64, Vec<u32>)| {
+            let (words, targets) = masked(words, a);
+            Function {
+                address: a,
+                name: self.names.get(&a).cloned(),
+                key: self.names.get(&a).and_then(|n| key(n)),
+                words,
+                calls: targets
+                    .into_iter()
+                    .map(|t| self.callee(t, &sections, &segments))
+                    .collect(),
+            }
+        };
+        self.ranges(at, &sections, &segments)
+            .into_iter()
+            .map(function)
+            .collect()
+    }
+
+    /// Where each function of the image at `at` starts, and its
+    /// instructions, by address.
+    pub(super) fn ranges(
+        &self,
+        at: usize,
+        sections: &[Section],
+        segments: &[Segment],
+    ) -> Vec<(u64, Vec<u32>)> {
+        let starts = self.starts(at, segments);
         let mut out = Vec::new();
-        for s in sections.iter().filter(|s| !s.stubs) {
+        for s in sections.iter().filter(|s| s.code && !s.stubs()) {
             let end = s.address + s.size as u64;
             let from = starts.partition_point(|&a| a < s.address);
             let to = starts.partition_point(|&a| a < end);
@@ -98,26 +136,11 @@ impl Cache {
                 let b = if i + 1 < to { starts[i + 1] } else { end };
                 let at = s.offset + (a - s.address) as usize;
                 let bytes = self.data.get(at..at + (b - a) as usize).unwrap_or(&[]);
-                let words: Vec<u32> = bytes
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|w| u32::from_le_bytes(*w))
-                    .collect();
-                let (words, targets) = masked(words, a);
-                out.push(Function {
-                    address: a,
-                    name: self.names.get(&a).cloned(),
-                    key: self.names.get(&a).and_then(|n| key(n)),
-                    words,
-                    calls: targets
-                        .into_iter()
-                        .map(|t| self.callee(t, &sections, &segments))
-                        .collect(),
-                });
+                let words = bytes.as_chunks::<4>().0.iter();
+                out.push((a, words.map(|w| u32::from_le_bytes(*w)).collect()));
             }
         }
-        out.sort_by_key(|f| f.address);
+        out.sort_by_key(|(a, _)| *a);
         out
     }
 
@@ -156,14 +179,25 @@ impl Cache {
     /// The symbol of what a call reaches: at `target`, or, through a stub,
     /// at what its slot points to.
     fn callee(&self, target: u64, sections: &[Section], segments: &[Segment]) -> Option<String> {
+        let target = self.through(target, sections, segments)?;
+        self.names.get(&target).and_then(|n| key(n))
+    }
+
+    /// `target`, or what the stub there jumps to; None: a stub that can't
+    /// be read.
+    pub(super) fn through(
+        &self,
+        target: u64,
+        sections: &[Section],
+        segments: &[Segment],
+    ) -> Option<u64> {
         let stub = sections
             .iter()
-            .find(|s| s.stubs && (s.address..s.address + s.size as u64).contains(&target));
-        let target = match stub {
-            Some(s) => self.slot(target, s, segments)?,
-            None => target,
-        };
-        self.names.get(&target).and_then(|n| key(n))
+            .find(|s| s.stubs() && (s.address..s.address + s.size as u64).contains(&target));
+        match stub {
+            Some(s) => self.slot(target, s, segments),
+            None => Some(target),
+        }
     }
 
     /// What the stub at `at` jumps to: `ADRP X17` and `ADD` make its slot's
@@ -175,8 +209,7 @@ impl Cache {
         if adrp & 0x9f00_0000 != 0x9000_0000 {
             return None;
         }
-        let pages = (i64::from(adrp >> 5 & 0x7_ffff) << 2 | i64::from(adrp >> 29 & 3)) << 43 >> 43;
-        let page = (at & !0xfff).wrapping_add_signed(pages << 12);
+        let page = page_of(adrp, at);
         let low = u64::from(next >> 10 & 0xfff);
         let slot = match next & 0xffc0_0000 {
             0x9100_0000 => page.wrapping_add(low),
@@ -191,9 +224,9 @@ impl Cache {
     }
 }
 
-/// The code sections and the segments of the Mach-O header at `at`,
+/// The sections and the segments of the Mach-O header at `at`,
 /// `__TEXT` first; without one that runs past the file or the addresses.
-fn layout(d: &[u8], at: usize) -> (Vec<Section>, Vec<Segment>) {
+pub(super) fn layout(d: &[u8], at: usize) -> (Vec<Section>, Vec<Segment>) {
     let inside = |address: u64, offset: usize, size: usize| {
         offset.checked_add(size).is_some_and(|end| end <= d.len())
             && address.checked_add(size as u64).is_some()
@@ -220,11 +253,11 @@ fn layout(d: &[u8], at: usize) -> (Vec<Section>, Vec<Segment>) {
                 address: u64_le(d, s + 32),
                 offset: u32_le(d, s + 48) as usize,
                 size: u64_le(d, s + 40) as usize,
-                stubs: flags & 0xff == SYMBOL_STUBS,
+                kind: flags & 0xff,
+                code: flags & macho::INSTRUCTIONS != 0,
             };
-            if flags & macho::INSTRUCTIONS != 0
-                && inside(section.address, section.offset, section.size)
-            {
+            let zeros = matches!(section.kind, 0x1 | 0xc | 0x12); // nothing in the file
+            if !zeros && inside(section.address, section.offset, section.size) {
                 sections.push(section);
             }
         }

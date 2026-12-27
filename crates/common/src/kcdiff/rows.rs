@@ -1,12 +1,13 @@
 //! What two kernelcaches differ in, as the rows of a command's answer.
 
+use rustc_hash::FxHashSet as HashSet;
 use std::cmp::Reverse;
-use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Value as Json, json};
 
-use super::{Cache, Change, Compared, Function, compare};
+use super::{Cache, Change, Changed, Compared, Function, Pairs};
 use crate::matching::pair::round;
 
 /// The images of two kernelcaches, compared.
@@ -29,7 +30,7 @@ pub fn images(a: &Cache, b: &Cache) -> Images {
     let mut found: Vec<(&str, Compared)> = compared(a, b, &both);
     found.retain(|(_, c)| !(c.changed.is_empty() && c.only_a.is_empty() && c.only_b.is_empty()));
     let numbers = |c: &Compared| {
-        let of = |(_, _, how): &&(_, _, Change)| matches!(how, Change::Numbers(_));
+        let of = |c: &&Changed| matches!(c.how, Change::Numbers(_));
         c.changed.iter().filter(of).count()
     };
     // then by name, as they came
@@ -66,19 +67,46 @@ pub fn images(a: &Cache, b: &Cache) -> Images {
 
 /// Each of `images` compared, in order, several at a time.
 fn compared<'a>(a: &Cache, b: &Cache, images: &[&'a str]) -> Vec<(&'a str, Compared)> {
+    let mut all: Vec<(usize, Mutex<Pairs>)> = spread(images, |name| {
+        Mutex::new(Pairs::new(a.functions(name), b.functions(name)))
+    })
+    .into_iter()
+    .enumerate()
+    .collect();
+    // the kernel takes as long as all its kexts: the longest first
+    let open = |p: &Mutex<Pairs>| p.lock().map_or(0, |p| p.open());
+    all.sort_by_cached_key(|(_, p)| Reverse(open(p)));
+    spread(&all, |(i, p)| {
+        if let Ok(mut p) = p.lock()
+            && p.open() > 0
+        {
+            p.matched(&a.program(images[*i]), &b.program(images[*i]));
+        }
+    });
+    all.sort_by_key(|(i, _)| *i);
+    let done = |(i, p): (usize, Mutex<Pairs>)| {
+        let p = p.into_inner().unwrap_or_else(PoisonError::into_inner);
+        (images[i], p.done())
+    };
+    all.into_iter().map(done).collect()
+}
+
+/// `f` of each of `items`, in order, on several cores, each taking the next
+/// when it is done with one.
+fn spread<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let next = AtomicUsize::new(0);
     let workers = std::thread::available_parallelism()
         .map_or(1, usize::from)
         .min(8);
-    let mut out: Vec<(usize, Compared)> = std::thread::scope(|s| {
+    let mut out: Vec<(usize, R)> = std::thread::scope(|s| {
         let work = || {
             let mut mine = Vec::new();
             loop {
                 let i = next.fetch_add(1, Ordering::Relaxed);
-                let Some(name) = images.get(i) else {
+                let Some(item) = items.get(i) else {
                     return mine;
                 };
-                mine.push((i, compare(a.functions(name), b.functions(name))));
+                mine.push((i, f(item)));
             }
         };
         let threads: Vec<_> = (0..workers).map(|_| s.spawn(work)).collect();
@@ -88,7 +116,7 @@ fn compared<'a>(a: &Cache, b: &Cache, images: &[&'a str]) -> Vec<(&'a str, Compa
         done.flatten().collect()
     });
     out.sort_by_key(|(i, _)| *i);
-    out.into_iter().map(|(i, c)| (images[i], c)).collect()
+    out.into_iter().map(|(_, r)| r).collect()
 }
 
 /// The functions of one image that differ: those one side has alone, then
@@ -109,22 +137,16 @@ pub fn functions(c: &Compared, unnamed: impl Fn(u64) -> String) -> Vec<Json> {
             json!({"other": label(f), "other_address": at(f), "only": "other", "size": f.size()}),
         );
     }
-    let mut changed: Vec<_> = c
-        .changed
-        .iter()
-        .map(|(f, g, how)| {
-            (
-                matches!(how, Change::Numbers(_)),
-                f.similarity(g),
-                f,
-                g,
-                how,
-            )
+    let mut changed: Vec<_> = (c.changed.iter())
+        .map(|c| {
+            let numbers = matches!(c.how, Change::Numbers(_));
+            (numbers, c.here.similarity(&c.there), c)
         })
         .collect();
     changed.sort_by(|x, y| x.0.cmp(&y.0).then(x.1.total_cmp(&y.1)));
-    for (_, similarity, f, g, how) in changed {
-        let (what, numbers) = match how {
+    for (_, similarity, c) in changed {
+        let (f, g) = (&c.here, &c.there);
+        let (what, numbers) = match &c.how {
             Change::Code => ("code", None),
             Change::Calls => ("calls", None),
             Change::Numbers(n) => ("numbers", Some(pairs(n))),
@@ -135,6 +157,9 @@ pub fn functions(c: &Compared, unnamed: impl Fn(u64) -> String) -> Vec<Json> {
         }
         row["other_address"] = at(g).into();
         row["similarity"] = round(similarity).into();
+        if let Some(sure) = c.confidence {
+            row["confidence"] = round(sure).into();
+        }
         row["changed"] = what.into();
         if let Some(n) = numbers {
             row["numbers"] = n.into();

@@ -729,7 +729,7 @@ rda diff data Foo::vtable+0x10 0x800 --vs old --as ptr   # slot by slot, by what
 ```
 
 - **`diff images`** compares two kernelcache files kext by kext, with no
-  database, in under a second.
+  database: one kext in a second, all of them in about ten.
 - **`diff prog`** matches every function of two databases ([what
   `changed` and `numbers` mean](COMMANDS.md#rda-diff)).
 - **`diff fn`** shows what changed in the C.

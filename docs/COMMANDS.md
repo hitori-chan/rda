@@ -1055,11 +1055,13 @@ image that differs, the most changed first:
 | `name`, `address`, `size`, `only` | the function here |
 | `other`, `other_address` | its name there, when it is another, and where |
 | `similarity` | the share of their instructions both have |
+| `confidence` | how sure the match is, 0.5 to 1, when neither a symbol nor the code itself says it |
 | `changed` | `code`; `calls` (the same instructions, calling another function); `numbers` |
 | `numbers` | the numbers that changed, `2504 -> 2512` |
 
-Data (strings, tables, a vtable's slots) isn't compared: an image left
-out has the same code. To read a change, open the kext out of both
+Functions are matched as `diff prog` does it, from what the files hold. One
+with no match surer than 0.5 is `only` its side's. Data (strings, tables, a
+vtable's slots) isn't compared: an image left out has the same code. To read a change, open the kext out of both
 kernelcaches, then `diff fn F --vs OTHER`.
 
 #### diff prog
