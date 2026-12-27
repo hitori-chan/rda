@@ -373,7 +373,7 @@ __int64 __fastcall add(unsigned int a1, int a2)
 | `fn ls [PATTERN] [--start ADDR] [--end ADDR]` | list functions, those from one address up to another |
 | `fn get FUNC [--fields A,B]` | show one function, every field |
 | `fn create ADDR... [--end ADDR]` | make functions, one undo point; `--end` is one function's last address; `-` reads the addresses from stdin |
-| `fn rm FUNC` | delete a function; its code stays |
+| `fn rm FUNC` | delete a function, by its name or its start; its code stays |
 | `fn gaps` | list the runs of code no function holds |
 | `fn mem FUNC... [--depth N] [--via ACCESSOR]... [--mba]` | list a function's [loads and stores](#memory-accesses), system registers' too; `-` reads the functions from stdin |
 
@@ -897,8 +897,8 @@ it.
 | `cmt set ADDR TEXT [--kind KIND]` | set a comment |
 | `cmt rm ADDR [--kind KIND]` | remove the comments at ADDR, or those of one kind |
 
-KIND is `line` (default), `repeatable`, `func` (the function's; it
-replaces the function's repeatable one too) or `dec` (in the decompiled
+KIND is `line` (default), `repeatable`, `func` (the function's, at its
+name or its start; it replaces the function's repeatable one too) or `dec` (in the decompiled
 C, on the statement holding ADDR).
 
 `cmt ls` rows are `address`, `loc`, `kind` and `text`.

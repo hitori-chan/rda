@@ -234,6 +234,19 @@ fn writes_and_undo() {
     e.ok("cmt rm compute+0x2");
     assert!(e.ok("cmt ls --all --count").trim().parse::<u32>().unwrap() > 100);
 
+    // an address inside a function is no order to delete it, or to say something of it
+    for (write, instead) in [
+        ("fn rm compute+0x1", "`rda fn rm compute` deletes that"),
+        (
+            "cmt set compute+0x1 seldom --kind func",
+            "`rda cmt set compute TEXT --kind func` comments on that",
+        ),
+    ] {
+        let o = e.run(write);
+        assert_eq!(o.code, 2, "{o:?}");
+        has(&o.err, &["is in compute, not its start", instead]);
+    }
+
     // functions; code no function holds is a gap
     assert_eq!(e.obj("fn rm add")["removed"], "add");
     assert!(e.rows("fn ls -f 'name = add'").is_empty());

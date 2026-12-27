@@ -389,7 +389,7 @@ pub enum FnCmd {
     },
     /// Delete a function (its code stays)
     Rm {
-        /// A function, or an address in it
+        /// A function: its name, or its start
         #[arg(value_name = "FUNC")]
         target: String,
     },

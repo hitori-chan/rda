@@ -255,6 +255,10 @@ def fn_rm(args: dict) -> dict:
     if f is None:
         raise err.not_found(f"{target.shown(t, ea)} is in no function")
     name = names.qualified(f)
+    if f != ea:  # its own: an address of a part, as an older export may have, is no order to delete the whole
+        raise err.bad_args(
+            f"{target.shown(t, ea)} is in {name}, not its start", f"`rda fn rm {fmt.word(name)}` deletes that"
+        )
     point(f"fn rm {name}")
     ida_funcs.del_func(f)
     return {"data": fmt.row({"address": fmt.addr(f), "removed": name})}
@@ -310,14 +314,20 @@ def cmt_set(args: dict) -> dict:
 
 def _place(ea: int, kind: str) -> int:
     """Where a comment of this kind on `ea` goes: on the instruction or the
-    data that holds it, a decompiled-C comment on the statement, a
-    function's at its start."""
+    data that holds it, a decompiled-C comment on the statement; a
+    function's only at its start."""
     if kind in ("line", "repeatable"):
         return ida_bytes.get_item_head(ea)  # IDA takes one inside it and keeps nothing
     f = ida.func_start(ea)
     if f is None:
         raise err.not_found(f"{fmt.addr(ea)} is in no function", f"a {kind} comment needs one")
     if kind == "func":
+        if f != ea:
+            name = names.qualified(f)
+            raise err.bad_args(
+                f"{fmt.addr(ea)} is in {name}, not its start",
+                f"`rda cmt set {fmt.word(name)} TEXT --kind func` comments on that",
+            )
         return f
     at = printed.statement(decomp.decompile(f), ea)
     if at is None:
