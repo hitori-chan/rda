@@ -51,7 +51,8 @@ _scoped: dict = {}
 _first: dict = {}  # search → `_likely`'s answer: (revision, functions, words), or when it began to be made
 _REGEXISH = re.compile(r"\\[\\.+*()\[\]|dswbS]|\.\*|\|")  # `\+`, `.*`, `a|b`: written as a regular expression
 # `+ 0x678)`, `a1 + 0x678)`: a byte offset from a pointer, as the C may not print it
-_OFFSET = re.compile(r"(?:([A-Za-z_$][\w$]*)\s*)?\\?\+\s*(0x[0-9A-Fa-f]+)\\?\)")
+_OFFSET = re.compile(r"(?:([A-Za-z_$][\w$]*)\s*)?\\?\+\s*(0x[0-9A-Fa-f]+)L*(?:\\?\)|$)")
+_NUMBER = re.compile(r"\W*(0x[0-9A-Fa-f]+)L*\W*")  # that alone: `0xC060`, `0x19B4) = `
 
 
 @command("find_c")
@@ -168,8 +169,8 @@ def find_c(args: dict) -> dict:
     ):
         ctx.note(f"no line contains {args['pattern']!r}: PATTERN is text; a regular expression is --regex")
 
-    if m := _OFFSET.search(args["pattern"]):
-        ctx.note(_scaled(m.group(1), int(m.group(2), 16)))
+    if note := _elsewhere(args["pattern"], any(rx.search(text) for f in funcs for _, text in known.get(f) or ())):
+        ctx.note(note)
 
     if opened and not any(rx.search(text) for f in funcs for _, text in known.get(f) or ()):
         ctx.note(
@@ -213,6 +214,8 @@ def _so_far(args: dict, rx) -> dict:
             f"{found} the {read} of {len(funcs)} functions read so far"
             + (f", those that use {words} first" if words else "")
         )
+        if note := _elsewhere(args["pattern"], False):
+            ctx.note(note)
     return out
 
 
@@ -449,6 +452,20 @@ def _missed_line(n: int, ordered: list) -> str:
 
 def _named(f: int) -> str:
     return names.qualified(f) or fmt.addr(f)
+
+
+def _elsewhere(pattern: str, found: bool) -> str | None:
+    """What finds the offset or the number the pattern is of, from the
+    instructions: a number alone, where the C didn't."""
+    if m := _OFFSET.search(pattern):
+        return _scaled(m.group(1), int(m.group(2), 16))
+    if found or not (m := _NUMBER.fullmatch(pattern)):
+        return None
+    n = fmt.hx(int(m.group(1), 16))
+    return (
+        f"from the instructions, without the C: `rda find const {n}` finds the number, "
+        f"`rda xref to '*($p + {n})'` each access at that offset"
+    )
 
 
 def _scaled(base: str | None, off: int) -> str:

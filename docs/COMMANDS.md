@@ -841,6 +841,7 @@ function=AGXCommandQueue::processSegmentKernelCommand  text=*(_OWORD *)(v31 + 0x
 function=AGXCommandQueue::processVRRPatchSubcommands  text=*(_OWORD *)(v13 + 0x240) = 0u;
 function=AGXRenderTargetMemoryG15::MetaClass::alloc  text=*(_OWORD *)(v2 + 0x240) = 0u;
 [rda] these rows are from the 49 of 3348 functions read so far, those that use 0x240 first
+[rda] the C may print +0x240 scaled (`+ 0x90` through a _DWORD *, `+ 0x48` through a _QWORD *) or as a field's name: `rda xref to '*($p + 0x240)'` lists every access at it, from the instructions
 error: find c stopped after 15 s, …
 ```
 

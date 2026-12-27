@@ -3256,6 +3256,7 @@ T.decomp.decompile = lambda f, **k: (__import__("time").sleep(1), T.whole[0](f, 
         &[
             "these rows are from the ",
             " of 24 functions read so far, those that use 0x540 first",
+            "`rda xref to '*($p + 0x540)'` lists every access at it",
             "error: find c ",
             "it goes on in the background",
         ],

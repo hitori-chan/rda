@@ -436,6 +436,11 @@ fn firmware_c_text() {
            or as a field's name: `rda xref to '*($p + 0x280)'` lists every access at it",
         ],
     );
+    let number = "`rda find const 0x7a9` finds the number, `rda xref to '*($p + 0x7a9)'` each";
+    has(
+        &e.run("find c 0x7A9 -f 'function ~ ctx_get'").err,
+        &[number],
+    );
     has(
         &e.run("find c 'g_cfg + 0x7A8)'").err,
         &["`rda xref to '*(g_cfg + 0x7a8)'`"],
