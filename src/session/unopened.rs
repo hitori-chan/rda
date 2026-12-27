@@ -59,11 +59,13 @@ pub(super) fn open_failed(e: Error, db: &Db, opts: &Opts, fresh: bool, since: Sy
 /// A save IDA cannot open, the one before it kept (`<idb>.prev`: a worker
 /// keeps the save it opened before it saves on its idle exit, a save
 /// nothing checks): the damaged one goes aside and the previous one back.
-/// The note saying so; None: no previous save, or IDA cannot open it either.
+/// The note saying so, with the changes the process listed (`left`); None:
+/// no previous save, or IDA cannot open it either.
 pub(super) fn restore_previous(
     db: &Db,
     opts: &Opts,
     c: &idacheck::Check,
+    left: Option<&store::Unsaved>,
 ) -> Result<Option<String>> {
     let prev = store::prev(&db.idb);
     if !prev.is_file()
@@ -81,8 +83,10 @@ pub(super) fn restore_previous(
     std::fs::rename(&prev, &db.idb)
         .map_err(|e| Error::Other(format!("put {} back: {e}", prev.display())))?;
     let replay = replay(db, opts).map_or_else(String::new, |r| format!("; {r}"));
+    let lost = left.and_then(|u| u.told(&db.idb));
+    let lost = lost.map_or_else(String::new, |l| format!(": {l}"));
     Ok(Some(format!(
-        "IDA cannot open {}'s last save ({bad}: {}), now in {}; the save before it ({good}) is back in place, and what changed between the two is lost{replay}",
+        "IDA cannot open {}'s last save ({bad}: {}), now in {}; the save before it ({good}) is back in place, and what changed between the two is lost{lost}{replay}",
         opts.alias
             .as_deref()
             .map_or_else(|| db.idb.display().to_string(), str::to_string),

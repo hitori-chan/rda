@@ -224,13 +224,14 @@ which can take 3 minutes: don't wrap it in a shorter `timeout`.
 ## When something fails
 
 A failure loses at most what was not saved, since rda checks each save
-and keeps the one before it. Keep an export of your work too ([Keep your
+and keeps the one before it, and the next command names the changes that
+were lost. Keep an export of your work too ([Keep your
 work across rebuilds](GUIDE.md#keep-your-work-across-rebuilds)).
 
 | What happened | What rda does | What you do |
 |---|---|---|
 | The IDA process is stuck | commands fail saying so; its threads' stacks go to its ida-nexus log | `rda close --force` |
-| The IDA process died | the next command reopens the last save (`rda open` starts again if there is none), and says what the process was running and where the unsaved state went (`DB.i64.crash-<secs>/`) | replay your last export if work is missing |
+| The IDA process died | the next command reopens the last save (`rda open` starts again if there is none), and says what the process was running, which changes no save had, and where the unsaved state went (`DB.i64.crash-<secs>/`) | make those changes again, or replay your last export |
 | A save you asked for can't be read back | an error; the previous save is put back, and the process still has the database in memory | `rda export --out FILE` keeps the work |
 | The save an idle exit made can't be opened | it saves again; if that fails too, the save goes to `DB.i64.damaged-<secs>/`, the previous one comes back, and the next command says what was lost | replay your last export: the message gives the `batch` |
 | A save can't be opened and there is no earlier one | the error gives IDA's reason (`Database is empty`, `CRC32 mismatch`) | `rda open ALIAS --fresh` builds it again (the old one moves to `DB.i64.replaced-<secs>/`), then `rda -d ALIAS batch FILE --keep-going` |
@@ -352,6 +353,7 @@ and are relative to the file holding them.
 |---|---|
 | `db/<name>-<sha256:8>/` | a binary's copy and its `.i64` |
 | `db/…/<name>.i64.prev` | the save before, until the last one is checked |
+| `db/…/<name>.i64.unsaved` | what the IDA process changed since the save, while it runs |
 | `db/…/<name>.i64.used` | nothing: its time says when a command last used the database, to the hour |
 | `db/…/<name>.i64.{crash,damaged,replaced}-<secs>/` | what a process that died had not saved; a save IDA could not open; a database `open --fresh` replaced |
 | `db/…/<cache>.<image>.i64.images` | the images a cache's database was opened for |

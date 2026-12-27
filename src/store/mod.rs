@@ -9,6 +9,7 @@ mod files;
 mod index;
 mod known;
 mod prepare;
+pub mod unsaved;
 
 use std::fs;
 use std::io::Read;
@@ -29,6 +30,7 @@ pub use files::{
 pub use index::{Input, input_of, last_export, remember_export, sha256_of, tidy_index};
 pub use known::{all, copies, remember_workspace, store_names, unmade_image, workspaces};
 pub use prepare::prepare;
+pub use unsaved::Unsaved;
 
 /// One database.
 #[derive(Debug, Clone)]

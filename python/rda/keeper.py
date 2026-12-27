@@ -15,14 +15,14 @@ the keeper lets the process go, never with a save nothing checks:
   made again, once; if that fails too the damaged save goes aside, the one
   before it comes back, and the next command says so.
 
-"Changed": an IDB event (a hook watching for the first, then unhooked: it
-costs nothing while the database changes), or a call that may write what
-IDA's events don't tell (Hex-Rays' local variables; `py`). What Hex-Rays
-changes as rda decompiles (`hooks.hexrays()`: a frame's members, the
-prototypes it guesses) is none: the next process's Hex-Rays makes it
-again, and a session that only read saves nothing. When another
-nexus client holds a lease too, the keeper only releases its own: the
-process saves as it exits, unchecked, the save before it kept as
+"Changed": an IDB event (a hook watching for the first after each call,
+then unhooked: it costs nothing while the database changes), or a call
+that may write what IDA's events don't tell (Hex-Rays' local variables;
+`py`). What Hex-Rays changes as rda decompiles (`hooks.hexrays()`: a
+frame's members, the prototypes it guesses) is none: the next process's
+Hex-Rays makes it again, and a session that only read saves nothing. When
+another nexus client holds a lease too, the keeper only releases its own:
+the process saves as it exits, unchecked, the save before it kept as
 `<idb>.i64.prev` for the next open to put back.
 
 The keeper also samples the main thread's CPU time every few seconds
@@ -46,6 +46,8 @@ import sys
 import threading
 import time
 import uuid
+
+from . import unsaved
 
 STALL = 60.0  # seconds a main thread owing work may use no CPU before it is stuck (its stacks logged)
 TICK = 5.0
@@ -75,6 +77,7 @@ _changes = {
     "hooked": False,
     "watch": None,
     "saves": None,
+    "told": None,  # what the next change calls (`telling`)
     "before": False,  # an older copy of rda in this IDA may have changed it (`take_over`)
 }
 # IDB events that change nothing a save keeps
@@ -103,6 +106,7 @@ def touch(cfg: dict | None) -> None:
     _changes["saving"] = None  # a save in progress ended before this call
     if _changes["saves"] is None:
         _watch_changes(_state["idb"])
+        unsaved.opened(_state["idb"], missed=_changes["before"])
         if not _changes["changed"]:  # the save it opened: what was kept for it holds while…
             from . import persist
 
@@ -133,9 +137,12 @@ def leave() -> None:
 
 
 def done() -> None:
-    """The call ended: idle from now."""
+    """The call ended: idle from now, and a change until the next one is
+    another program's."""
     _state["busy"] = False
     _state["last"] = time.monotonic()
+    if _changes["hooked"]:
+        _arm()
 
 
 def take_over(old) -> None:
@@ -164,6 +171,10 @@ def _watch_changes(idb: str | None) -> None:
             return 0  # IDA's own update as it saves (`function_updated`): in the save
         _changes.update(changed=True, saved=False, armed=False)
         self.unhook()
+        if _changes["told"]:
+            _changes["told"]()
+        elif not _state["busy"] and _owed() and ida_auto.get_auto_state() == ida_auto.AU_NONE:
+            unsaved.others()  # in another client's operation, not as IDA closes the database
         return 0
 
     events = [n for n in dir(ida_idp.IDB_Hooks) if not n.startswith("_") and n not in ("hook", "unhook", "thisown")]
@@ -227,11 +238,24 @@ def changed() -> None:
         _changes["watch"].unhook()
 
 
+@contextlib.contextmanager
+def telling(told):
+    """Around `rda py`'s code: `told()` once an event says that it changed
+    the database (the main thread)."""
+    _changes["told"] = told
+    _arm()
+    try:
+        yield
+    finally:
+        _changes["told"] = None
+
+
 def checked() -> None:
     """IDA opens the last save (rda checked a copy): unchanged, if nothing
     changed since it was made."""
     if _changes["saved"]:
         _changes.update(changed=False, saved=False, saving=None)
+    unsaved.saved()
 
 
 def on_disk() -> bool:
@@ -271,7 +295,11 @@ def closed() -> None:
     """IDA closes the database (`closebase`, after the save of `rda close`
     or the idle exit's): what long builds made goes to disk for the save
     there is, if the database in memory is it. Without `rda close`'s save,
-    only if nothing changed since."""
+    only if nothing changed since. What the last save lacks goes on
+    purpose, or was nothing; after a save nothing checked yet, the next rda
+    finds what it should hold."""
+    if _state.get("close_saves") is False or not _changes["changed"]:
+        unsaved.closed()
     if _state.get("close_saves") and _state.get("close_token"):
         from . import persist
 

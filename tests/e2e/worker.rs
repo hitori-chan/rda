@@ -203,7 +203,7 @@ fn an_idle_exit_saves_a_change_checked_and_nothing_else() {
     assert_eq!(saved(), t);
     let f = files();
     assert!(
-        f.len() == 4 && f[2].starts_with("hello.i64.damaged-"),
+        f.len() == 5 && f[2].starts_with("hello.i64.damaged-") && f[3] == "hello.i64.unsaved",
         "{f:?}"
     );
     let o = e.run("fn get sum");
@@ -213,11 +213,17 @@ fn an_idle_exit_saves_a_change_checked_and_nothing_else() {
         &[
             "/hello.i64 saved it twice as it exited idle, in a form IDA can't use (it opens without its root node: no input file, processor or hashes); that save is in ",
             "/hello.i64.damaged-",
-            ", the one before it is back in place, and what changed since is lost",
+            ", the one before it is back in place, and what changed since is lost: 2 changes to make again: `sym rename sum total`, `py 'import ida_netnode; ",
         ],
     );
+    lacks(&o.err, &["died without saving"]);
     e.fails("fn get total", 1, &["total"]);
 }
+
+/// The package moved aside, as an older one: the next command imports it
+/// again, a newer package for this IDA, as an upgraded rda's, which retires
+/// the older.
+pub const UPGRADED: &str = r#"py "import sys; P = rda.__name__; [sys.modules.__setitem__('rda_older' + n[len(P):], sys.modules.pop(n)) for n in [n for n in sys.modules if n == P or n.startswith(P + '.')]]""#;
 
 #[test]
 fn an_upgraded_rda_saves_what_the_one_before_changed() {
@@ -227,10 +233,7 @@ fn an_upgraded_rda_saves_what_the_one_before_changed() {
     e.obj("open hello");
     e.ok("cfg set worker.idle 2 --local");
     e.ok("sym rename add sum");
-    // the package moved aside, as an older one: the next command imports
-    // it again, a newer package for this IDA, as an upgraded rda's, which
-    // retires the older
-    e.ok(r#"py "import sys; P = rda.__name__; [sys.modules.__setitem__('rda_older' + n[len(P):], sys.modules.pop(n)) for n in [n for n in sys.modules if n == P or n.startswith(P + '.')]]""#);
+    e.ok(UPGRADED);
     has(&e.ok("fn ls sum"), &["sum"]);
     exits(e.rows("status")[0]["pid"].as_u64().unwrap(), 30);
     has(&e.ok("fn ls sum"), &["sum"]);
@@ -1044,7 +1047,8 @@ fn a_close_whose_answer_is_lost() {
     // one that dies there saved nothing
     e.ok("sym rename sum total");
     lose("os._exit(1)");
-    e.fails("close", 3, &["did not save"]);
+    let e1 = e.fails("close", 3, &["did not save", "`sym rename sum total`"]);
+    lacks(&e1, &["`sym rename add sum`"]);
     assert_eq!(e.obj("fn get sum")["name"], "sum");
     lose("os._exit(1)");
     has(&e.ok("close --no-save"), &["without saving"]);
@@ -1077,6 +1081,7 @@ fn close_force() {
             "; it is back at its last save, ",
             "; what IDA had not saved is in ",
             "/hello.i64.crash-",
+            ": 2 changes to make again: `sym rename sum total`, `py 'import threading; ",
         ],
     );
     assert!(e.rows("status").is_empty());

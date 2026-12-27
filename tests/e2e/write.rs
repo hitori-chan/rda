@@ -273,7 +273,10 @@ fn writes_and_undo() {
     let o = e.run("cmt ls");
     assert!(o.code == 0 && !o.out.contains("never saved"), "{o:?}");
     has(&o.err, &["died without saving"]);
-    let aside = o.err.rsplit("is in ").next().unwrap().trim();
+    let told = o.err.rsplit("is in ").next().unwrap().trim();
+    let aside = told
+        .strip_suffix(": 1 change to make again: `cmt set main (line)`")
+        .unwrap();
     assert!(Path::new(aside).join("hello.id0").is_file(), "{aside}");
 }
 
@@ -453,12 +456,18 @@ fn a_patch_leaves_the_next_function_alone() {
     e.ok("type apply add 'int (int left, int right)'");
     e.ok("cmt set add 'about it' --kind func");
     let next = || [e.ok("fn get add"), e.ok("dec add"), e.ok("dis add")];
-    let (before, said) = (next(), e.ok("export"));
+    // what it says of the time aside
+    let export = || {
+        let out = e.ok("export");
+        let lines = out.lines().filter(|l| !l.starts_with('#'));
+        lines.map(str::to_string).collect::<Vec<_>>()
+    };
+    let (before, said) = (next(), export());
     e.ok("patch bytes frame_dummy b8"); // five bytes, to add+0xffffffff
     assert_eq!(next(), before);
     e.ok("patch rm frame_dummy");
     assert_eq!(next(), before);
-    assert_eq!(e.ok("export"), said);
+    assert_eq!(export(), said);
 }
 
 /// A patch that ends in a jump, in a stub of one: the byte left of the old

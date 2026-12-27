@@ -21,7 +21,7 @@ import ida_ua
 import ida_undo
 import ida_xref
 
-from . import ctx, decomp, err, fmt, hooks, ida, names, origin, printed, target
+from . import ctx, decomp, err, fmt, hooks, ida, names, origin, printed, target, unsaved
 from .cxx import mangle
 from .registry import command
 
@@ -37,15 +37,24 @@ def point(label: str) -> None:
     if not ida_undo.create_undo_point("rda", label):
         ctx.note("IDA keeps no undo history here: `rda undo` cannot revert this")
     HISTORY.append(label)
+    unsaved.add(label)
 
 
 def take_back(writes: int) -> None:
     """Undoes what came after the first `writes` of HISTORY: a write that was
     cut short leaves nothing."""
     while len(HISTORY) > writes:
+        unsaved.take_back()
         if ida_undo.get_undo_action_label() == HISTORY.pop():
             ida_undo.perform_undo()
             hooks.put_back()
+
+
+def refused(msg: str) -> err.Err:
+    """The error for the write just begun (`point`), which IDA refused: it
+    is taken back."""
+    take_back(len(HISTORY) - 1)
+    return err.Err("rejected", msg)
 
 
 def exact(t: str) -> int:
@@ -69,12 +78,14 @@ def undo(args: dict) -> dict:
             if not label or not ida_undo.perform_redo():
                 break
             HISTORY.append(label)
+            unsaved.add(label)
         else:
             label = ida_undo.get_undo_action_label()
             if not label or not ida_undo.perform_undo():
                 break
             if HISTORY and HISTORY[-1] == label:
                 HISTORY.pop()
+            unsaved.undone(label)
         done.append(label)
     if not done:
         if args.get("redo"):
@@ -129,7 +140,7 @@ def sym_rename(args: dict) -> dict:
     raw = names.raw(ea)
     point(f"sym rename {old or fmt.addr(ea)} {new}")
     if not ida_name.set_name(ea, new, ida_name.SN_NOWARN | ida_name.SN_NOCHECK):
-        raise err.Err("rejected", f"IDA refused the name {new!r} for {fmt.addr(ea)}")
+        raise refused(f"IDA refused the name {new!r} for {fmt.addr(ea)}")
     stored = names.raw(ea)
     if stored != new and names.display(stored) != names.display(new):
         ctx.note(
@@ -164,7 +175,7 @@ def _alias(ea: int, imp: int, old: str | None) -> dict:
     raw = names.raw(imp)
     point(f"sym rename {old or fmt.addr(ea)} {names.display(raw)}")
     if not ida_name.set_name(ea, raw, ida_name.SN_NOWARN | ida_name.SN_NOCHECK | ida_name.SN_FORCE):
-        raise err.Err("rejected", f"IDA refused the name {raw!r} for {fmt.addr(ea)}")
+        raise refused(f"IDA refused the name {raw!r} for {fmt.addr(ea)}")
     ctx.note(
         f"{names.display(raw)} names the import at {fmt.addr(imp)}: this address is {names.qualified(ea)}, "
         f"which Hex-Rays prints as {names.display(raw)}"

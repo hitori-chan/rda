@@ -271,9 +271,18 @@ with it deletes the files the open database uses.
 - **An upgraded rda's first command** retires the older package in a
   live process, and its keeper takes over what the old one knew
   (`keeper.take_over`): a change it saw, or could not tell, is saved.
+- **What the save lacks is listed** in `<idb>.unsaved` (`unsaved.py`,
+  `store/unsaved.rs`), since a killed process can't say. Each change is
+  written there before IDA makes it, with the stamp of the save there is
+  then: it is lost if the save on disk still is that one, or is again,
+  put back for one IDA can't open. `rda py`'s code is listed as what may
+  have changed something, unless an IDB event says that it did; so is
+  another program's change, by its event. The list goes when the process
+  closes the database and nothing is lost.
 - **A killed worker** leaves IDA's unpacked files beside the `.i64`, and
-  nothing holding the `.id0`'s `flock`. rda moves them to
-  `<idb>.i64.crash-<secs>/`, so IDA reopens the last save cleanly; or
+  nothing holding the `.id0`'s `flock`. If the list says that the save
+  lacks nothing, rda deletes them. Else, or with no list, it moves them
+  to `<idb>.crash-<secs>/`, so IDA reopens the last save cleanly; or
   analyses the file again, when it was killed before its first save.
 - **A database without its root node.** The root node is the record of a
   database that says what it is of: the input file, its hashes, the
@@ -824,7 +833,7 @@ src/say.rs         notes and messages on stderr, words as a shell reads them bac
 src/nexus/         ida-nexus protocol 11: registry (mod), HTTP (wire), leases, what is run and cancelled (run), claims, spawn
 src/interrupt.rs   Ctrl-C, SIGTERM, SIGHUP: cancel the operation, then exit
 src/pkg.rs         the embedded package, written once by content hash
-src/store/         where databases live (mod); input hashes and last exports (index); crash leftovers and replaced databases (aside); size, last use, removal (files); all there are, the workspaces used (known); what is put beside one (prepare)
+src/store/         where databases live (mod); input hashes and last exports (index); crash leftovers and replaced databases (aside); what no save has (unsaved); size, last use, removal (files); all there are, the workspaces used (known); what is put beside one (prepare)
 src/idacheck.rs    whether IDA can open a save: opened apart by idalib, IDA's log
 src/workspace.rs   .rda.toml, .rda.local.toml
 src/config.rs      settings: RDA_<KEY>, .rda.local.toml, .rda.toml, config.toml
@@ -852,6 +861,7 @@ python/rda/        the package in IDA
   __init__         call(): dispatch, notes, pending passes
   registry err ctx fmt   command table, errors, slices and notes, number forms
   ida names target paths hooks keeper   IDA helpers, names, targets, cache paths, revisions, keeper lease and watch
+  unsaved          what the process changed that the save on disk lacks, listed beside the database
   persist          long builds kept on disk past the process, by save
   worker guard     the record of what the process runs; the guard on ida-nexus's interrupts
   decomp printed   Hex-Rays: set up, its time, its caches; the C as lines of text

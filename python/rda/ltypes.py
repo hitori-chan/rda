@@ -14,7 +14,7 @@ import ida_undo
 import ida_xref
 
 from . import cnames, ctx, err, fmt, hooks, ida, imports, names, origin, target
-from .edit import HISTORY, exact, point
+from .edit import HISTORY, exact, point, refused, take_back
 from .registry import command
 
 _PRINT = ida_typeinf.PRTYPE_MULTI | ida_typeinf.PRTYPE_TYPE | ida_typeinf.PRTYPE_DEF | ida_typeinf.PRTYPE_SEMI
@@ -427,8 +427,7 @@ def type_create(args: dict) -> dict:
             if bad is None:
                 culprit = (d for k, d in enumerate(decls) if not _parses("\n".join(decls[: k + 1])))
                 bad = why(next(culprit, decls[-1]))
-        ida_undo.perform_undo()
-        HISTORY.pop()
+        take_back(len(HISTORY) - 1)
     else:
         raise err.bad_args(f"IDA cannot parse {bad}", "nothing changed")
     try:
@@ -437,8 +436,7 @@ def type_create(args: dict) -> dict:
             if _VFT.match(d) and (name := cnames.declared(d)):
                 _mark_vftable(name)
     except err.Err:
-        ida_undo.perform_undo()
-        HISTORY.pop()
+        take_back(len(HISTORY) - 1)
         raise
     _forget()
     rows, unsized = [], []
@@ -587,7 +585,7 @@ def type_field(args: dict) -> dict:
             )
         point(f"type field {sname} {fmt.hx(off)} rm")
         if t.del_udm(t.find_udm(at)) != ida_typeinf.TERR_OK:
-            raise err.Err("rejected", f"IDA would not remove {sname}'s member at {fmt.hx(off)}")
+            raise refused(f"IDA would not remove {sname}'s member at {fmt.hx(off)}")
         origin.claim("types", sname)
         _forget()
         return {"data": describe(sname, find(sname))}
@@ -613,9 +611,7 @@ def type_field(args: dict) -> dict:
         if cmt:  # what was said of the member there
             t.set_udm_cmt(t.find_udm(off * 8), cmt)
     except ValueError as e:
-        ida_undo.perform_undo()
-        HISTORY.pop()
-        raise err.Err("rejected", f"IDA would not put {name} at {fmt.hx(off)} of {sname}: {e}") from None
+        raise refused(f"IDA would not put {name} at {fmt.hx(off)} of {sname}: {e}") from None
     origin.claim("types", sname)
     _forget()
     if over:
@@ -732,9 +728,7 @@ def type_apply(args: dict) -> dict:
     if size:
         ida_bytes.del_items(ea, ida_bytes.DELIT_SIMPLE, size)
     if not ida_typeinf.apply_tinfo(ea, tif, ida_typeinf.TINFO_DEFINITE):
-        ida_undo.perform_undo()
-        HISTORY.pop()
-        raise err.Err("rejected", f"IDA would not give {fmt.addr(ea)} the type {decl!r}")
+        raise refused(f"IDA would not give {fmt.addr(ea)} the type {decl!r}")
     origin.claim("protos" if is_func else "data", f"{ea:x}")
     if is_func:
         imports.share_type(ea)

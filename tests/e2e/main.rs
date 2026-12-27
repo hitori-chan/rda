@@ -20,6 +20,7 @@ mod firmware;
 mod golang;
 mod objc;
 mod store;
+mod unsaved;
 mod worker;
 mod write;
 

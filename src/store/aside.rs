@@ -6,7 +6,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use super::is_idb;
+use super::{Unsaved, is_idb, unsaved};
 use crate::error::{Error, Result};
 
 /// The unpacked files of a database IDA has open (`.id0` …).
@@ -188,12 +188,29 @@ pub fn keep_prev(idb: &Path) -> Option<PathBuf> {
 /// save and the unsaved state is kept; the directory. With no save, what is
 /// there goes, marked or not: IDA takes it for a database it can't read,
 /// and refuses to make one. None: nothing died there, or IDA has it open.
-pub fn crashed_aside(idb: &Path) -> Result<Option<PathBuf>> {
+///
+/// `left`: the changes the process listed. With none that the save lacks,
+/// the unpacked files hold nothing, and are deleted; with some, they are
+/// kept, marked or not (IDA writes the mark some time after it opens), the
+/// list with them.
+pub fn crashed_aside(idb: &Path, left: Option<&Unsaved>) -> Result<Option<PathBuf>> {
     if held(idb) {
         return Ok(None);
     }
+    if left.is_some_and(|u| u.any(idb)) {
+        let mut files = unpacked(idb);
+        files.push(unsaved::path(idb));
+        return aside_into(idb, "crash", files).map(Some);
+    }
+    unsaved::forget(idb);
     if !idb.is_file() {
         return set_aside(idb, "crash");
+    }
+    if left.is_some() {
+        for p in unpacked(idb) {
+            let _ = fs::remove_file(p);
+        }
+        return Ok(None);
     }
     let id0 = idb.with_extension("id0");
     let mut head = [0u8; 28];

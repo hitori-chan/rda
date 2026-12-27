@@ -217,6 +217,46 @@ pub fn batch_command(db: &Db, opts: &Opts, file: &std::path::Path) -> String {
     )
 }
 
+/// Before IDA starts on `db`: how the last process on it ended, if not as
+/// it should, in a note, and what that one unpacked out of the way. The
+/// changes it listed, for the save it made that IDA may not open.
+fn how_it_was_left(db: &Db, opts: &Opts, fresh: bool) -> Result<Option<store::Unsaved>> {
+    let idb = &db.idb;
+    let gone = crate::worker::take_gone(idb);
+    let mut left = store::unsaved::read(idb);
+    let lost = left.as_ref().and_then(|u| u.told(idb));
+    let lost = lost.map_or_else(String::new, |l| format!(": {l}"));
+    if let Some(n) = gone.as_ref().and_then(crate::worker::damaged_exit) {
+        let replay = replay(db, opts).map_or_else(String::new, |r| format!("; {r}"));
+        say::note(opts.quiet, &format!("{n}{lost}{replay}"));
+        left = None; // told
+    }
+    let how = gone
+        .as_ref()
+        .map_or_else(|| "died without saving".into(), crate::worker::how_it_ended);
+    let how = format!("the last IDA process on {} {how}", idb.display());
+    if let Some(dir) = store::crashed_aside(idb, left.as_ref())? {
+        let now = if fresh {
+            "it had no save, so IDA analyses the file again"
+        } else {
+            "reopened from the last save"
+        };
+        say::note(
+            opts.quiet,
+            &format!(
+                "{how}: {now}; what it had not saved is in {}{lost}",
+                dir.display()
+            ),
+        );
+    } else if gone.is_some() && left.is_some() {
+        say::note(
+            opts.quiet,
+            &format!("{how}: reopened from the last save, which has every change made before it"),
+        );
+    }
+    Ok(left)
+}
+
 impl Session {
     /// Reach the IDA process holding `db`, starting one if none does. One
     /// it started without the database's root node (`root_lost`: what that
@@ -295,30 +335,7 @@ impl Session {
                         ),
                     );
                 }
-                let gone = crate::worker::take_gone(&db.idb);
-                if let Some(n) = gone.as_ref().and_then(crate::worker::damaged_exit) {
-                    let replay = replay(db, &opts).map_or_else(String::new, |r| format!("; {r}"));
-                    say::note(opts.quiet, &format!("{n}{replay}"));
-                }
-                if let Some(dir) = store::crashed_aside(&db.idb)? {
-                    let now = if fresh {
-                        "it had no save, so IDA analyses the file again"
-                    } else {
-                        "reopened from the last save"
-                    };
-                    say::note(
-                        opts.quiet,
-                        &format!(
-                            "the last IDA process on {} {}: {now}; what it had not saved is in {}",
-                            db.idb.display(),
-                            gone.as_ref().map_or_else(
-                                || "died without saving".into(),
-                                crate::worker::how_it_ended
-                            ),
-                            dir.display()
-                        ),
-                    );
-                }
+                let left = how_it_was_left(db, &opts, fresh)?;
                 crate::room::make(db, &opts);
                 let input = if fresh { &db.source } else { &db.idb };
                 // IDA's switches for a new database: resources, and a
@@ -348,7 +365,7 @@ impl Session {
                     Err(e) => match unopened(e, db, &opts, fresh, since) {
                         Unopened::Other(e) => return Err(e),
                         Unopened::Damaged(c) => {
-                            let Some(back) = restore_previous(db, &opts, &c)? else {
+                            let Some(back) = restore_previous(db, &opts, &c, left.as_ref())? else {
                                 return Err(damaged(db, &opts, &c));
                             };
                             let i = spawn().map_err(|e| open_failed(e, db, &opts, false, since))?;

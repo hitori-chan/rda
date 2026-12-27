@@ -56,12 +56,15 @@ impl Session {
         drop(self.lease.take());
         // Done when the process has saved, closed and dropped its record.
         wait_exit(&self.inst, &self.db.idb, &self.opts)?;
-        if save {
+        if !save {
+            store::unsaved::dropped(&self.db.idb, self.inst.pid);
+        } else {
             let made = store::save_stamp(&self.db.idb);
             if !answered && made == before {
                 return Err(Error::Ida(format!(
-                    "IDA exited with no answer, and did not save {}: what changed since its last save is lost",
-                    self.db.idb.display()
+                    "IDA exited with no answer, and did not save {}: what changed since its last save is lost{}",
+                    self.db.idb.display(),
+                    lost(&self.db.idb)
                 )));
             }
             let checked = check_saved(&self.db, &self.opts, prev, false)?;
@@ -261,8 +264,10 @@ fn stop_process(db: &Db, opts: &Opts, inst: &Instance, save: bool) -> Result<Str
     }
     worker::forget(inst.pid);
     // another rda, opening it already, has set them aside itself
+    let left = store::unsaved::read(&db.idb);
+    let lost = left.as_ref().and_then(|u| u.told(&db.idb));
     let aside = match nexus::try_claim(&db.idb)? {
-        Some(_claim) => store::crashed_aside(&db.idb)?,
+        Some(_claim) => store::crashed_aside(&db.idb, left.as_ref())?,
         None => None,
     };
     let last = before.map_or_else(
@@ -275,13 +280,23 @@ fn stop_process(db: &Db, opts: &Opts, inst: &Instance, save: bool) -> Result<Str
         },
     );
     let kept = aside.map_or_else(String::new, |d| {
-        format!("; what IDA had not saved is in {}", d.display())
+        let lost = lost.map_or_else(String::new, |l| format!(": {l}"));
+        format!("; what IDA had not saved is in {}{lost}", d.display())
     });
     Ok(format!(
         "stopped the IDA process on {} (pid {}) without saving{was}; {last}{kept}",
         db.idb.display(),
         inst.pid
     ))
+}
+
+/// `: 2 changes to make again: …`, of the process gone from `idb`, whose
+/// list goes; or nothing.
+fn lost(idb: &Path) -> String {
+    let left = store::unsaved::read(idb);
+    store::unsaved::forget(idb);
+    left.and_then(|u| u.told(idb))
+        .map_or_else(String::new, |l| format!(": {l}"))
 }
 
 /// The builds the package wrote as IDA closed the database for this `rda
@@ -338,12 +353,13 @@ pub(super) fn check_saved(
                     .is_some_and(|p| std::fs::rename(p, idb).is_ok());
             let then = match (back, alive) {
                 (true, true) => {
-                    "the previous save is back in place, and this IDA process still has the database: `rda export --out FILE` keeps the work, `rda save` tries again"
+                    "the previous save is back in place, and this IDA process still has the database: `rda export --out FILE` keeps the work, `rda save` tries again".into()
                 }
-                (true, false) => {
-                    "the previous save is back in place; what changed since it is lost"
-                }
-                (false, _) => "there was no earlier save to put back",
+                (true, false) => format!(
+                    "the previous save is back in place; what changed since it is lost{}",
+                    lost(idb)
+                ),
+                (false, _) => "there was no earlier save to put back".to_string(),
             };
             let aside = kept.map_or_else(String::new, |d| {
                 format!(" (the damaged save is in {})", d.display())
@@ -357,6 +373,9 @@ pub(super) fn check_saved(
         Ok(_) => {
             if let Some(p) = prev {
                 let _ = std::fs::remove_file(p);
+            }
+            if !alive {
+                store::unsaved::forget(idb);
             }
             Ok(true)
         }

@@ -9,8 +9,9 @@ import difflib
 import importlib
 import inspect
 import re
+import shlex
 
-from . import err, fmt, hooks, ida, names, target
+from . import err, fmt, hooks, ida, keeper, names, target, unsaved
 from .registry import command
 
 _MODULES = (
@@ -219,6 +220,14 @@ def _fresh(d: str) -> None:
             del sys.modules[name]
 
 
+def _said(args: dict) -> str:
+    """The script by its file and arguments, code by its first line."""
+    if args.get("file"):
+        return shlex.join(["-F", args["file"], *(["--", *args["argv"]] if args.get("argv") else [])])
+    lines = [line.strip() for line in (args.get("code") or "").splitlines() if line.strip()] or [""]
+    return shlex.quote(lines[0]) + (" …" if len(lines) > 1 else "")
+
+
 @command("py")
 def py(args: dict) -> dict:
     """`args` and `sys.argv[1:]` hold the words after `--` (sys.argv[0]:
@@ -249,9 +258,10 @@ def py(args: dict) -> dict:
         _fresh(p)
     sys.path += added
     there = os.getcwd()
+    unsaved.add(f"py {_said(args)}", sure=False)
     try:
         os.chdir(args.get("cwd") or there)
-        with hooks.script():
+        with keeper.telling(unsaved.sure), hooks.script():
             exec(compile(tree, name, "exec"), ns)  # noqa: S102 - the user's own code, in their database
             value = eval(compile(last, name, "eval"), ns) if last is not None else None  # noqa: S307
     except err.Err as e:

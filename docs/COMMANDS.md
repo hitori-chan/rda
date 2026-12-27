@@ -180,8 +180,9 @@ it must, and says how far:
 2. Else SIGTERM (not with `--no-save`): ida-nexus ends the command
    running and saves as it exits.
 3. If the main thread then uses no CPU for 10 s, or after 2 minutes,
-   SIGKILL. The database is back at its last save, and what was not
-   saved is in `DB.i64.crash-<secs>/`.
+   SIGKILL. The database is back at its last save. The message names the
+   changes that save lacks, and what IDA had unpacked is in
+   `DB.i64.crash-<secs>/`.
 
 ### rda rm
 

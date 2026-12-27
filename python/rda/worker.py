@@ -61,7 +61,7 @@ def _write(half: int, d: dict) -> None:
         pass
 
 
-def _starttime(tid: int | None = None) -> int:
+def starttime(tid: int | None = None) -> int:
     """The process's (or thread's) start, in clock ticks since boot: with
     the pid, it names this process even once the pid is reused."""
     path = f"/proc/self/task/{tid}/stat" if tid else "/proc/self/stat"
@@ -79,7 +79,7 @@ def _ident() -> dict:
         idb = ida_loader.get_path(ida_loader.PATH_TYPE_IDB) or ""
     except ImportError:  # the unit tests: no IDA
         idb = ""
-    return {"pid": os.getpid(), "started": _starttime(), "idb": idb}
+    return {"pid": os.getpid(), "started": starttime(), "idb": idb}
 
 
 def begin(req: dict) -> None:

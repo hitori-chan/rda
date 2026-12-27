@@ -13,7 +13,7 @@ import ida_typeinf
 
 from . import ctx, err, fmt, names, target, variadic
 from .decomp import changed, decompile
-from .edit import point
+from .edit import point, refused
 from .ltypes import parse_type
 from .registry import command
 
@@ -108,7 +108,7 @@ def _in_prototype(f: int, cf, i: int, name: str | None = None, tif=None) -> None
         a.name = a.name or cf.get_lvars()[i].name
     t = ida_typeinf.tinfo_t()
     if not t.create_func(ftd) or not ida_typeinf.apply_tinfo(f, t, ida_typeinf.TINFO_DEFINITE):
-        raise err.Err("rejected", f"IDA would not take {names.qualified(f)}'s prototype with that argument")
+        raise refused(f"IDA would not take {names.qualified(f)}'s prototype with that argument")
 
 
 @command("lvar_ls")
@@ -132,7 +132,7 @@ def lvar_rename(args: dict) -> dict:
     if lv.is_arg_var:  # the prototype names it: Hex-Rays has no `old` then
         _in_prototype(f, cf, i, name=new)
     elif not ida_hexrays.rename_lvar(f, old, new):
-        raise err.Err("rejected", f"Hex-Rays would not rename {old} to {new!r}")
+        raise refused(f"Hex-Rays would not rename {old} to {new!r}")
     changed(f)
     i, lv = _find(decompile(f), new)
     return {"data": {**_row(lv, i), "old": old}}
@@ -155,7 +155,7 @@ def lvar_retype(args: dict) -> dict:
     if lv.is_arg_var:
         _in_prototype(f, cf, i, tif=tif)
     if not ida_hexrays.modify_user_lvar_info(f, ida_hexrays.MLI_TYPE, info):
-        raise err.Err("rejected", f"Hex-Rays would not make {var} a {decl}")
+        raise refused(f"Hex-Rays would not make {var} a {decl}")
     changed(f)
     return {"data": _now(f, cf, i, where, var, decl)}
 
@@ -189,7 +189,7 @@ def lvar_cmt(args: dict) -> dict:
     info.cmt = text
     point(f"lvar cmt {names.qualified(f)} {var}")
     if not ida_hexrays.modify_user_lvar_info(f, ida_hexrays.MLI_CMT, info):
-        raise err.Err("rejected", f"Hex-Rays would not comment {var}")
+        raise refused(f"Hex-Rays would not comment {var}")
     changed(f)
     i, lv = _find(decompile(f), where)
     return {"data": _row(lv, i)}
