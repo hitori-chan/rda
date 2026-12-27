@@ -244,6 +244,17 @@ fn parts_split_off() {
     );
 }
 
+/// `last` ends with a call of what returns elsewhere, and `die` lies right
+/// behind: its C has no call of that.
+#[test]
+fn a_call_that_ends_a_function() {
+    let e = Env::new(&["split"]);
+    e.ok("open split");
+    let c = e.ok("dec last");
+    has(&c, &["oops("]);
+    lacks(&c, &["die("]);
+}
+
 /// Where functions end, which the unwind table says and IDA doesn't know: at
 /// a call of an import that never returns (not one with a trap after it, nor
 /// one that returns to other code, or by its library's declaration), at

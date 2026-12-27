@@ -64,6 +64,7 @@ def run() -> Generator[None, None, dict]:
         moved.whole(table)
     else:  # now that their functions are there, and calls that end one do
         back = yield from moved.give_back(_split_off(table), [])
+        _end_there(table)
     return {"functions_unwound": made, "noreturn_unwound": ended, "parts_moved": back}
 
 
@@ -168,6 +169,23 @@ def _ended(table: list[_Record]) -> int:
         marked |= found
         noreturn.mark(found)
     return len(marked)
+
+
+def _end_there(table: list[_Record]) -> None:
+    """No way on from the call that each of `table` ends with to the next
+    function: that one never returns, whatever others of its callee do
+    (`error(1, …)`), and the C had a call of that function behind it. Not
+    where the function itself goes on there: each block may have a record
+    (Clang's basic block sections)."""
+    from .. import annot
+
+    for r in table:
+        last = _last(r)
+        if last is None or not flow.goes_past(last) or not flow.calls_only([last]):
+            continue
+        f, after = ida.func_start(last), ida.func_start(r.end)
+        if None not in (f, after) and f != after and f not in annot.functions()[0]:
+            ida_xref.del_cref(last, r.end, False)
 
 
 def _split_off(table: list[_Record]) -> list[_Record]:

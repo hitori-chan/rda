@@ -297,6 +297,8 @@ symbols have it for those the table lacks.
   frame still there: one may be named `cold` itself (Zig's `t.cold`). Not
   one a person named, typed or commented on, and not in a Mach-O, where
   Clang's `f.cold.1` is a function that `f` calls.
+- **A call that ends a function** and isn't marked, as `error(1, …)`, has
+  no way on to the function right behind it, which the C had a call of.
 
 ### On Windows
 
