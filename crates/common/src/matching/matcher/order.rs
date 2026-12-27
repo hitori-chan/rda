@@ -1,6 +1,6 @@
 //! The functions at the same place between matched neighbours.
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 
 use super::Matcher;
 use super::side::{Side, dice};

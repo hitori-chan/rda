@@ -30,7 +30,7 @@
 //! - `imports`: a symbol, then what is known of it: its name, its offset,
 //!   its image; `elsewhere`: what images left out of this import.
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;

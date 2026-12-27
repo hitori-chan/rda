@@ -1,6 +1,6 @@
 //! What speaks for each pair still open, gathered from everywhere.
 
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use super::Matcher;
 use super::side::{Side, To, dice};
@@ -11,11 +11,11 @@ use crate::matching::symbols::apart;
 
 impl Matcher<'_> {
     /// The pairs of open functions anything speaks for, with all that does.
-    pub(super) fn evidence(&mut self) -> HashMap<(usize, usize), Evidence> {
-        let mut out: HashMap<(usize, usize), Evidence> = HashMap::new();
+    pub(super) fn evidence(&mut self) -> Vec<((usize, usize), Evidence)> {
+        let mut out: HashMap<(usize, usize), Evidence> = HashMap::default();
         // the same code
         let open_by = |s: &Side, open: &[Option<usize>], key: fn(&Function) -> u64| {
-            let mut m: HashMap<u64, Vec<usize>> = HashMap::new();
+            let mut m: HashMap<u64, Vec<usize>> = HashMap::default();
             for i in (0..s.len()).filter(|i| open[*i].is_none() && !s.f(*i).code.is_empty()) {
                 m.entry(key(s.f(i))).or_default().push(i);
             }
@@ -75,7 +75,16 @@ impl Matcher<'_> {
             }
         }
         self.content.compare(out.keys().copied());
-        for ((x, y), e) in &mut out {
+        // how alike the code is stays, whatever else is found
+        let new: Vec<(usize, usize)> = (out.keys().copied())
+            .filter(|p| !self.alike.contains_key(p))
+            .collect();
+        let alike =
+            crate::matching::each(&new, |(x, y)| dice(&self.a.grams[*x], &self.b.grams[*y]));
+        self.alike.extend(new.into_iter().zip(alike));
+        let pairs: Vec<((usize, usize), Evidence)> = out.into_iter().collect();
+        crate::matching::each(&pairs, |((x, y), e)| {
+            let mut e = *e;
             let (f, g) = (self.a.f(*x), self.b.f(*y));
             e.apart = apart(f, g);
             e.same = f.hash == g.hash && !f.code.is_empty();
@@ -88,22 +97,15 @@ impl Matcher<'_> {
             } else {
                 0
             };
-            e.code = if e.same {
-                1.0
-            } else {
-                *self
-                    .alike
-                    .entry((*x, *y))
-                    .or_insert_with(|| dice(&self.a.grams[*x], &self.b.grams[*y]))
-            };
+            e.code = if e.same { 1.0 } else { self.alike[&(*x, *y)] };
             let (c, (u, v)) = (self.content.of(*x, *y), links.of(*x, *y));
             let (s, t) = (c.both, c.all);
             e.weight = s + u;
             e.own = f64::from(c.own);
             e.against = f64::from(c.against);
             e.content = if t + v > 0.0 { (s + u) / (t + v) } else { 0.0 };
-        }
-        out
+            ((*x, *y), e)
+        })
     }
 
     /// What each open function refers to, or is referred to by, that is

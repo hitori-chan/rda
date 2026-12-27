@@ -1,7 +1,7 @@
 //! A pair taken, and what it says of the functions and the data the two
 //! refer to.
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 
 use super::side::{Side, To};
 use super::{Found, Matcher, Taken};
@@ -28,7 +28,7 @@ impl Matcher<'_> {
         let (f, g) = (self.a.f(x), self.b.f(y));
         let similarity = align::similarity(&f.code, &g.code, pairs);
         let refs = |s: &Side, i: usize| -> HashMap<u32, Vec<To>> {
-            let mut m: HashMap<u32, Vec<To>> = HashMap::new();
+            let mut m: HashMap<u32, Vec<To>> = HashMap::default();
             for (i, t) in &s.refs[i] {
                 m.entry(*i).or_default().push(*t);
             }

@@ -16,7 +16,7 @@ mod tests;
 pub const ID: &str = env!("RDA_COMMON_MATCHING");
 
 /// `f` of each of `items`, in order, on every core.
-fn each<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub(crate) fn each<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
     let part = items.len().div_ceil(cores).max(16);
     if part >= items.len() {

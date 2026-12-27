@@ -1,6 +1,6 @@
 //! The functions tables and vtables hold at the same place.
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 
 use super::side::Side;
 use super::{Matcher, Taken};
@@ -56,7 +56,7 @@ impl Matcher<'_> {
     /// The vtables of the classes both have.
     fn classes(&self) -> Vec<(&Vtable, &Vtable)> {
         fn once(p: &Program) -> HashMap<&str, Option<&Vtable>> {
-            let mut m = HashMap::new();
+            let mut m = HashMap::default();
             for v in &p.vtables {
                 m.entry(v.class.as_str())
                     .and_modify(|v| *v = None)
@@ -92,7 +92,7 @@ impl Matcher<'_> {
             }
         }
         let once = |s: &Side| -> HashMap<u64, Option<usize>> {
-            let mut m = HashMap::new();
+            let mut m = HashMap::default();
             for i in (0..s.len()).filter(|i| !s.f(*i).code.is_empty()) {
                 m.entry(s.f(i).hash)
                     .and_modify(|v| *v = None)
@@ -193,7 +193,7 @@ impl Matcher<'_> {
 /// The slots of two vtables signed with a discriminator each has once.
 fn signed_alike(a: &Vtable, b: &Vtable) -> Vec<(usize, usize)> {
     let once = |v: &Vtable| {
-        let mut m: HashMap<u16, Option<usize>> = HashMap::new();
+        let mut m: HashMap<u16, Option<usize>> = HashMap::default();
         for (i, (_, d)) in v.slots.iter().enumerate() {
             if let Some(d) = d {
                 m.entry(*d).and_modify(|v| *v = None).or_insert(Some(i));

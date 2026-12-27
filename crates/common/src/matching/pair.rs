@@ -1,7 +1,8 @@
 //! Two programs matched, as `diff prog`, `diff addr` and `export --for`
 //! read it, and as it is kept on disk.
 
-use std::collections::{BTreeMap, HashSet};
+use rustc_hash::FxHashSet as HashSet;
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};

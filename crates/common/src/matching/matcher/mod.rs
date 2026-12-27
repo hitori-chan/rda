@@ -19,7 +19,7 @@ mod tables;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 
 use super::align::Run;
 use super::content::Content;
@@ -74,9 +74,20 @@ struct Matcher<'a> {
     rare: Vec<(usize, usize)>,
 }
 
+/// A level ends when a round takes fewer than one in this many of the
+/// functions open: the next one takes what is left of it too, and a round
+/// costs the same however few it finds.
+const WORTH: usize = 1000;
+
 /// The functions of `a` matched with `b`'s.
 #[must_use]
 pub fn matched(a: &Program, b: &Program) -> Matched {
+    matched_from(a, b, &[])
+}
+
+/// The same, when `known` are matched already, by index.
+#[must_use]
+pub fn matched_from(a: &Program, b: &Program, known: &[(usize, usize)]) -> Matched {
     let (a, b) = (Side::new(a), Side::new(b));
     let mut m = Matcher {
         content: Content::new([a.p, b.p], [&a.grams, &b.grams]),
@@ -85,18 +96,23 @@ pub fn matched(a: &Program, b: &Program) -> Matched {
         from: vec![None; b.len()],
         a,
         b,
-        found: HashMap::new(),
+        found: HashMap::default(),
         calls: Default::default(),
         data: Default::default(),
-        alike: HashMap::new(),
+        alike: HashMap::default(),
     };
+    let known: Vec<Taken> = (known.iter())
+        .map(|&(x, y)| (x, y, Step::Code, 1.0))
+        .collect();
+    m.take(&known);
     m.imports();
     m.symbols();
     m.signed();
     m.known_data();
     for level in LEVELS {
-        m.rare = m.content.weigh([&m.unmatched(0), &m.unmatched(1)]);
-        while m.round(level) > 0 {}
+        let open = [m.unmatched(0), m.unmatched(1)];
+        m.rare = m.content.weigh([&open[0], &open[1]]);
+        while m.round(level) > open[0].len().min(open[1].len()) / WORTH {}
     }
     m.done()
 }
@@ -113,10 +129,10 @@ impl Matcher<'_> {
             .map(|((x, y), e)| (e.odds(), x, y, e))
             .collect();
         scored.sort_by(|p, q| q.0.total_cmp(&p.0).then((p.1, p.2).cmp(&(q.1, q.2))));
-        let mut second_a: HashMap<usize, f64> = HashMap::new();
-        let mut second_b: HashMap<usize, f64> = HashMap::new();
-        let mut best_a: HashMap<usize, f64> = HashMap::new();
-        let mut best_b: HashMap<usize, f64> = HashMap::new();
+        let mut second_a: HashMap<usize, f64> = HashMap::default();
+        let mut second_b: HashMap<usize, f64> = HashMap::default();
+        let mut best_a: HashMap<usize, f64> = HashMap::default();
+        let mut best_b: HashMap<usize, f64> = HashMap::default();
         for (z, x, y, _) in &scored {
             for (best, second, k) in [
                 (&mut best_a, &mut second_a, x),

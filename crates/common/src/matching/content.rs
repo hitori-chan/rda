@@ -2,7 +2,7 @@
 //! instructions, runs of them, and the texts it refers to. Two functions
 //! that share what few others have are likely the same one.
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 
 use super::fingerprint::Program;
 
@@ -53,7 +53,7 @@ impl Content {
     /// `grams`: by side and function, runs of its instructions.
     #[must_use]
     pub fn new(programs: [&Program; 2], grams: [&[Vec<u64>]; 2]) -> Self {
-        let mut ids: HashMap<(u8, u64), u32> = HashMap::new();
+        let mut ids: HashMap<(u8, u64), u32> = HashMap::default();
         let mut text = Vec::new();
         let mut held = [Vec::new(), Vec::new()];
         for side in 0..2 {
@@ -92,7 +92,7 @@ impl Content {
             own: vec![false; text.len()],
             held,
             text,
-            shared: HashMap::new(),
+            shared: HashMap::default(),
         }
     }
 
@@ -118,7 +118,7 @@ impl Content {
             let n = holders[0][k as usize] as usize * holders[1][k as usize] as usize;
             (1..=RARE).contains(&n)
         };
-        let mut by: HashMap<u32, [Vec<usize>; 2]> = HashMap::new();
+        let mut by: HashMap<u32, [Vec<usize>; 2]> = HashMap::default();
         for side in 0..2 {
             for i in open[side] {
                 let held = &self.held[side][*i];
@@ -197,7 +197,7 @@ impl Links {
     /// The links, and the pairs of functions that have a rare one.
     #[must_use]
     pub fn new(held: [HashMap<usize, Vec<u64>>; 2], all: usize) -> (Self, Vec<(usize, usize)>) {
-        let mut by: HashMap<u64, [Vec<usize>; 2]> = HashMap::new();
+        let mut by: HashMap<u64, [Vec<usize>; 2]> = HashMap::default();
         for (side, held) in held.iter().enumerate() {
             for (i, v) in held {
                 for k in v {

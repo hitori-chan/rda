@@ -1,6 +1,6 @@
 //! Two functions' instructions paired: which is which in the other build.
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 
 use super::fingerprint::Insn;
 
@@ -49,7 +49,7 @@ pub fn align(a: &[Insn], b: &[Insn]) -> Vec<(usize, usize)> {
 /// that go forward in both.
 fn anchors(a: &[Insn], b: &[Insn]) -> Vec<(usize, usize)> {
     fn once(v: &[Insn]) -> HashMap<[u32; ANCHOR], Option<usize>> {
-        let mut m = HashMap::with_capacity(v.len());
+        let mut m = HashMap::with_capacity_and_hasher(v.len(), Default::default());
         for (i, w) in v.array_windows::<ANCHOR>().enumerate() {
             m.entry(w.map(|x| x.exact))
                 .and_modify(|v| *v = None)

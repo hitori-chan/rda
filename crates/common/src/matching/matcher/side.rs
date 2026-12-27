@@ -1,6 +1,6 @@
 //! One of the two programs, its references turned to what they reach.
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 
 use crate::matching::fingerprint::{Function, Insn, Program};
 

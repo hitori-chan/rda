@@ -1,6 +1,6 @@
 //! What needs no evidence: imports, symbols and texts both programs have.
 
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use super::Matcher;
 use super::side::Side;
@@ -11,7 +11,7 @@ use crate::matching::symbols::{numbered, symbol_key};
 impl Matcher<'_> {
     pub(super) fn imports(&mut self) {
         let by = |s: &Side| -> HashMap<String, Vec<usize>> {
-            let mut m: HashMap<String, Vec<usize>> = HashMap::new();
+            let mut m: HashMap<String, Vec<usize>> = HashMap::default();
             for (i, f) in s.p.functions.iter().enumerate() {
                 if let Some(n) = &f.import {
                     m.entry(n.clone()).or_default().push(i);
@@ -36,7 +36,7 @@ impl Matcher<'_> {
             open: &[Option<usize>],
             key: fn(&str) -> &str,
         ) -> HashMap<&'s str, Option<usize>> {
-            let mut m: HashMap<&str, Option<usize>> = HashMap::new();
+            let mut m: HashMap<&str, Option<usize>> = HashMap::default();
             for (i, f) in p.functions.iter().enumerate() {
                 if open[i].is_some() {
                     continue;
@@ -61,7 +61,7 @@ impl Matcher<'_> {
                 .collect();
             pairs.sort_unstable();
             let mut found = Vec::new();
-            let mut taken = HashSet::new();
+            let mut taken = HashSet::default();
             for (x, y) in pairs {
                 // two symbols of one function can be two's there
                 if self.open(x, y) && !taken.contains(&(0, x)) && !taken.contains(&(1, y)) {
@@ -76,7 +76,7 @@ impl Matcher<'_> {
     /// The data both have a symbol for, or the only copy of a text.
     pub(super) fn known_data(&mut self) {
         fn once(p: &Program) -> HashMap<(Option<u32>, &str), Option<u64>> {
-            let mut m: HashMap<(Option<u32>, &str), Option<u64>> = HashMap::new();
+            let mut m: HashMap<(Option<u32>, &str), Option<u64>> = HashMap::default();
             for (at, d) in &p.data {
                 let keys = d
                     .symbols

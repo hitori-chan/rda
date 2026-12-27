@@ -1,7 +1,7 @@
 //! What speaks for two functions being the same one, and how sure that
 //! makes it.
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 
 use serde::{Deserialize, Serialize};
 
