@@ -419,7 +419,6 @@ name = "rda"
 version = "0.60.0"
 dependencies = [
  "clap",
- "cpp_demangle",
  "libc",
  "mimalloc",
  "rda-common",
@@ -438,6 +437,7 @@ dependencies = [
 name = "rda-common"
 version = "0.1.0"
 dependencies = [
+ "cpp_demangle",
  "ignore",
  "regex",
  "serde",

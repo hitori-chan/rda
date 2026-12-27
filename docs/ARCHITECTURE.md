@@ -624,7 +624,7 @@ kernelcaches differ in is read from their files.
 | `diff addr` | the function's match; the instructions paired inside it, or the nearest before; else the symbol, or what matched code refers to |
 | `diff fn` | the decompiled C of both sides, through a Myers diff (`rda_common::textdiff`) |
 | `diff data` | bytes compared in Rust |
-| `diff images` | the two kernelcache files, read in Rust (`kcdiff.rs`): no IDA |
+| `diff images` | the two kernelcache files, read in Rust (`rda_common::kcdiff`): no IDA |
 
 **`diff prog`.** A fingerprint has each function's symbols, each of its
 instructions as a hash with addresses masked, what they refer to, the
@@ -829,7 +829,6 @@ src/idacheck.rs    whether IDA can open a save: opened apart by idalib, IDA's lo
 src/workspace.rs   .rda.toml, .rda.local.toml
 src/config.rs      settings: RDA_<KEY>, .rda.local.toml, .rda.toml, config.toml
 src/kc.rs          kernelcaches: fileset entries, prelink plist, kext sets
-src/kcdiff.rs      two kernelcaches compared by image, from the files (diff images)
 src/dsc.rs         dyld shared caches: the images in the header, the subcaches
 src/fat.rs         fat Mach-O files: their slices, one taken out (open --arch)
 src/plan/          what IDA fetches against what the CLI filters, sorts (order), pages, shows (fields)
@@ -846,6 +845,8 @@ crates/common/     what rda and gd share (`rda_common`), with nothing of IDA in 
   textdiff.rs      Myers diff (linear space), a unified diff's hunks
   git.rs           what a repository tracks and ignores, read from its files: git isn't run
   fat.rs           a fat Mach-O's slices
+  macho.rs kc.rs   a Mach-O header's segments and symbols; a kernelcache's images
+  kcdiff/          two kernelcaches compared by image, from the files (`diff images`)
 
 python/rda/        the package in IDA
   __init__         call(): dispatch, notes, pending passes

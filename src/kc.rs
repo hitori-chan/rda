@@ -4,16 +4,14 @@
 //! the file itself (no IDA needed) to know which kexts it holds and what
 //! each one links against (`OSBundleLibraries`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
+
+use rda_common::kc::{head, images, names};
+use rda_common::macho::{CPU_TYPE_ARM64, segments, u32_le};
 
 use crate::error::{Error, Result};
 
-const MH_MAGIC_64: u32 = 0xfeed_facf;
-const MH_FILESET: u32 = 0xc;
-pub(crate) const LC_SEGMENT_64: u32 = 0x19;
-const LC_FILESET_ENTRY: u32 = 0x8000_0035;
-const CPU_TYPE_ARM64: u32 = 0x0100_000c;
 const CPU_SUBTYPE_ARM64E: u32 = 2;
 
 /// A kext of the kernelcache: its bundle id, whether its code is in the
@@ -38,93 +36,46 @@ pub struct Kernelcache {
 /// header only: cheap), else None.
 #[must_use]
 pub fn loader(path: &Path) -> Option<String> {
-    let mut head = [0u8; 32];
-    let mut f = std::fs::File::open(path).ok()?;
-    std::io::Read::read_exact(&mut f, &mut head).ok()?;
-    if u32_le(&head, 0) != MH_MAGIC_64 || u32_le(&head, 12) != MH_FILESET {
-        return None;
-    }
-    loader_name(u32_le(&head, 4), u32_le(&head, 8)).ok()
+    loader_name(&head(path)?)
 }
 
-fn loader_name(cpu: u32, sub: u32) -> Result<String> {
-    match (cpu, sub & 0x00ff_ffff) {
-        (CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64E) => Ok("Apple XNU kernelcache for ARM64e".into()),
-        (CPU_TYPE_ARM64, _) => Ok("Apple XNU kernelcache for ARM64".into()),
-        _ => Err(bad("only arm64 kernelcaches are read")),
-    }
+/// The same for the kernelcache that starts with `d`; None: not arm64.
+fn loader_name(d: &[u8]) -> Option<String> {
+    let of = match u32_le(d, 8) & 0x00ff_ffff {
+        CPU_SUBTYPE_ARM64E => "ARM64e",
+        _ => "ARM64",
+    };
+    (u32_le(d, 4) == CPU_TYPE_ARM64).then(|| format!("Apple XNU kernelcache for {of}"))
 }
 
 /// The kernelcache `path` is, or None when it isn't one (any other file).
 pub fn read(path: &Path) -> Result<Option<Kernelcache>> {
-    let mut f =
-        std::fs::File::open(path).map_err(|e| Error::Usage(format!("{}: {e}", path.display())))?;
-    let mut head = [0u8; 32];
-    if std::io::Read::read_exact(&mut f, &mut head).is_err() {
-        return Ok(None);
-    }
-    if u32_le(&head, 0) != MH_MAGIC_64 || u32_le(&head, 12) != MH_FILESET {
+    std::fs::File::open(path).map_err(|e| Error::Usage(format!("{}: {e}", path.display())))?;
+    if head(path).is_none() {
         return Ok(None);
     }
     let data = std::fs::read(path).map_err(|e| Error::Other(format!("{}: {e}", path.display())))?;
     parse(&data).map(Some)
 }
 
-pub(crate) fn u32_le(b: &[u8], at: usize) -> u32 {
-    b.get(at..at + 4)
-        .map_or(0, |s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
-}
-
-pub(crate) fn u64_le(b: &[u8], at: usize) -> u64 {
-    b.get(at..at + 8).map_or(0, |s| {
-        u64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]])
-    })
-}
-
-fn bad(msg: &str) -> Error {
-    Error::Usage(format!("not a kernelcache rda can read: {msg}"))
-}
-
-/// The bundle id of the fileset entry whose load command is at `off`.
-fn entry_name(d: &[u8], off: usize, size: usize) -> Result<String> {
-    let at = u32_le(d, off + 24) as usize;
-    let name = (at >= 32) // what comes before it
-        .then(|| d.get(off + at..off + size))
-        .flatten()
-        .ok_or_else(|| bad("a kext's name isn't in its load command"))?;
-    let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
-    Ok(String::from_utf8_lossy(&name[..end]).into_owned())
+fn bad(why: impl std::fmt::Display) -> Error {
+    Error::Usage(format!("not a kernelcache rda can read: {why}"))
 }
 
 fn parse(d: &[u8]) -> Result<Kernelcache> {
-    let loader = loader_name(u32_le(d, 4), u32_le(d, 8))?;
-    let ncmds = u32_le(d, 16) as usize;
-    let mut off = 32usize;
-    let mut entries = BTreeSet::new();
-    let mut prelink: Option<&[u8]> = None;
-    for _ in 0..ncmds {
-        let (cmd, size) = (u32_le(d, off), u32_le(d, off + 4) as usize);
-        if size < 8 || off + size > d.len() {
-            return Err(bad("a load command runs past the file"));
-        }
-        if cmd == LC_FILESET_ENTRY {
-            entries.insert(entry_name(d, off, size)?);
-        } else if cmd == LC_SEGMENT_64 && size >= 72 {
-            let name = &d[off + 8..off + 24];
-            if name.starts_with(b"__PRELINK_INFO\0") {
-                let (fo, fs) = (u64_le(d, off + 40) as usize, u64_le(d, off + 48) as usize);
-                prelink = d.get(fo..fo.saturating_add(fs));
-            }
-        }
-        off += size;
-    }
+    let entries: BTreeSet<String> = images(d).map_err(bad)?.into_iter().map(|i| i.0).collect();
+    let loader = loader_name(d).ok_or_else(|| bad("only arm64 kernelcaches are read"))?;
     if !entries.contains("com.apple.kernel") {
         return Err(bad("no com.apple.kernel fileset entry"));
     }
+    let prelink = segments(d, 0)
+        .into_iter()
+        .find(|s| s.name == b"__PRELINK_INFO")
+        .and_then(|s| d.get(s.offset..s.offset.saturating_add(s.size)));
     let mut kexts = Vec::new();
     if let Some(xml) = prelink {
         let text = String::from_utf8_lossy(xml);
-        let root = plist::parse(&text).map_err(|e| bad(&format!("__PRELINK_INFO: {e}")))?;
+        let root = plist::parse(&text).map_err(|e| bad(format!("__PRELINK_INFO: {e}")))?;
         if let Some(plist::Value::Array(items)) = root.get("_PrelinkInfoDictionary") {
             for item in items {
                 let Some(bundle) = item
@@ -193,101 +144,15 @@ impl Kernelcache {
     }
 }
 
-const LC_SYMTAB: u32 = 0x2;
-
-/// The names a kernelcache's symbol tables give `wanted` addresses: each
-/// fileset entry's defined symbols (the kernel's, each kext's), an
-/// external one before a local one at the same address. Read from the
-/// file: no database of it.
-pub fn symbols(path: &Path, wanted: &[u64]) -> Result<std::collections::HashMap<u64, String>> {
+/// The names a kernelcache's symbol tables give `wanted` addresses. Read
+/// from the file: no database of it.
+pub fn symbols(path: &Path, wanted: &[u64]) -> Result<HashMap<u64, String>> {
     let d = std::fs::read(path).map_err(|e| Error::Usage(format!("{}: {e}", path.display())))?;
-    if u32_le(&d, 0) != MH_MAGIC_64 || u32_le(&d, 12) != MH_FILESET {
-        return Err(bad("not an MH_FILESET Mach-O"));
-    }
-    Ok(fileset_symbols(&d, wanted))
-}
-
-fn fileset_symbols(d: &[u8], wanted: &[u64]) -> std::collections::HashMap<u64, String> {
-    let want: std::collections::HashSet<u64> = wanted.iter().copied().collect();
-    let mut found: std::collections::HashMap<u64, (bool, String)> =
-        std::collections::HashMap::new();
-    for entry in load_commands(d, 0)
-        .filter(|&(cmd, _, _)| cmd == LC_FILESET_ENTRY)
-        .map(|(_, off, _)| u64_le(d, off + 16) as usize)
-    {
-        for s in defined(d, entry).filter(|s| want.contains(&s.address)) {
-            if found
-                .get(&s.address)
-                .is_none_or(|(ext, _)| s.external && !ext)
-            {
-                found.insert(s.address, (s.external, s.name().into_owned()));
-            }
-        }
-    }
-    found.into_iter().map(|(k, (_, n))| (k, n)).collect()
-}
-
-/// A symbol an image defines.
-pub(crate) struct Symbol<'a> {
-    pub address: u64,
-    pub external: bool,
-    name: &'a [u8],
-}
-
-impl<'a> Symbol<'a> {
-    pub fn name(&self) -> std::borrow::Cow<'a, str> {
-        String::from_utf8_lossy(self.name)
-    }
-}
-
-/// The longest name of a symbol that is read: the longest of the 500,000 in a
-/// kernelcache of Apple's has 1,524 bytes. In a damaged file each may name the
-/// rest of one long text: together, the square of the file's size.
-const LONGEST: usize = 1 << 12;
-
-/// The symbols the Mach-O header at `at` defines in a section, without a
-/// debugger's entries, nor those with a name over `LONGEST`.
-pub(crate) fn defined(d: &[u8], at: usize) -> impl Iterator<Item = Symbol<'_>> {
-    load_commands(d, at)
-        .filter(|&(cmd, _, _)| cmd == LC_SYMTAB)
-        .flat_map(move |(_, off, _)| {
-            let (symoff, nsyms) = (u32_le(d, off + 8) as usize, u32_le(d, off + 12) as usize);
-            let (stroff, strsize) = (u32_le(d, off + 16) as usize, u32_le(d, off + 20) as usize);
-            let strs = d.get(stroff..stroff.saturating_add(strsize)).unwrap_or(&[]);
-            let table = d.get(symoff..).unwrap_or(&[]).as_chunks::<16>().0;
-            table.iter().take(nsyms).filter_map(move |n| {
-                let (strx, kind) = (u32_le(n, 0) as usize, n[4]);
-                let name = strs.get(strx..).unwrap_or(&[]);
-                let name = &name[..name.len().min(LONGEST + 1)];
-                let name = &name[..name.iter().position(|&c| c == 0).unwrap_or(name.len())];
-                let named = (1..=LONGEST).contains(&name.len());
-                (kind & 0xe0 == 0 && kind & 0x0e == 0x0e && named).then(|| Symbol {
-                    address: u64_le(n, 8),
-                    external: kind & 1 != 0,
-                    name,
-                })
-            })
-        })
-}
-
-/// The images of a kernelcache (the kernel, the kexts with code): each
-/// one's bundle id, and where its Mach-O header is in the file.
-pub(crate) fn entries(d: &[u8]) -> Result<Vec<(String, usize)>> {
-    if u32_le(d, 0) != MH_MAGIC_64 || u32_le(d, 12) != MH_FILESET {
-        return Err(bad("not an MH_FILESET Mach-O"));
-    }
-    loader_name(u32_le(d, 4), u32_le(d, 8))?;
-    load_commands(d, 0)
-        .filter(|&(cmd, _, _)| cmd == LC_FILESET_ENTRY)
-        .map(|(_, off, size)| {
-            let name = entry_name(d, off, size)?;
-            let at = u64_le(d, off + 16) as usize;
-            if at >= d.len() {
-                return Err(bad(&format!("{name} is past the file's end")));
-            }
-            Ok((name, at))
-        })
-        .collect()
+    let found = names(&d, &wanted.iter().copied().collect()).map_err(bad)?;
+    Ok(found
+        .into_iter()
+        .map(|(at, (name, _))| (at, name))
+        .collect())
 }
 
 /// The one of `kexts` that `name` names: by its bundle id, or the one
@@ -327,25 +192,6 @@ pub(crate) fn named<'a, T>(
                 .join(", ")
         ))),
     }
-}
-
-/// The load commands of the Mach-O header at `at`: (cmd, offset, size).
-pub(crate) fn load_commands(d: &[u8], at: usize) -> impl Iterator<Item = (u32, usize, usize)> + '_ {
-    let ncmds = if u32_le(d, at) == MH_MAGIC_64 {
-        u32_le(d, at + 16) as usize
-    } else {
-        0
-    };
-    let mut off = at + 32;
-    (0..ncmds).map_while(move |_| {
-        let (cmd, size) = (u32_le(d, off), u32_le(d, off + 4) as usize);
-        if size < 8 || off + size > d.len() {
-            return None;
-        }
-        let here = off;
-        off += size;
-        Some((cmd, here, size))
-    })
 }
 
 /// The XML plists Apple writes, read as far as rda needs them: dict, array,
@@ -543,95 +389,10 @@ pub mod plist {
 
 #[cfg(test)]
 mod tests {
+    use rda_common::kc::{LC_FILESET_ENTRY, MH_FILESET};
+    use rda_common::macho::{LC_SEGMENT_64, MH_MAGIC_64};
+
     use super::*;
-
-    /// A fileset of two entries, each with a symbol table in one shared
-    /// string table: the kernel's `_panic` (external) and `_lck` (local, at
-    /// the address a kext's external `_kext_lock` names too), a stab.
-    fn symtab_fileset() -> Vec<u8> {
-        let mut d = vec![0u8; 0x400];
-        let put32 =
-            |d: &mut Vec<u8>, at: usize, v: u32| d[at..at + 4].copy_from_slice(&v.to_le_bytes());
-        let put64 =
-            |d: &mut Vec<u8>, at: usize, v: u64| d[at..at + 8].copy_from_slice(&v.to_le_bytes());
-        put32(&mut d, 0, MH_MAGIC_64);
-        put32(&mut d, 12, MH_FILESET);
-        put32(&mut d, 16, 2);
-        for (i, (fo, name)) in [
-            (0x100usize, b"com.apple.kernel\0" as &[u8]),
-            (0x180, b"com.apple.k\0"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let c = 32 + i * 48;
-            put32(&mut d, c, LC_FILESET_ENTRY);
-            put32(&mut d, c + 4, 48);
-            put64(&mut d, c + 16, fo as u64);
-            put32(&mut d, c + 24, 32);
-            d[c + 32..c + 32 + name.len()].copy_from_slice(name);
-            put32(&mut d, fo, MH_MAGIC_64);
-            put32(&mut d, fo + 16, 1);
-            put32(&mut d, fo + 32, LC_SYMTAB);
-            put32(&mut d, fo + 36, 24);
-            put32(&mut d, fo + 40, 0x200 + 0x40 * i as u32); // symoff
-            put32(&mut d, fo + 44, if i == 0 { 3 } else { 1 });
-            put32(&mut d, fo + 48, 0x300); // stroff
-            put32(&mut d, fo + 52, 0x40);
-        }
-        d[0x300..0x31b].copy_from_slice(b"\0_panic\0_lck\0_kext_lock\0_s\0");
-        for (at, strx, kind, value) in [
-            (0x200, 1u32, 0x0fu8, 0xfffffe0007001000u64),
-            (0x210, 8, 0x0e, 0xfffffe0007002000),
-            (0x220, 24, 0x24, 0xfffffe0007001000), // a stab
-            (0x240, 13, 0x0f, 0xfffffe0007002000),
-        ] {
-            put32(&mut d, at, strx);
-            d[at + 4] = kind;
-            put64(&mut d, at + 8, value);
-        }
-        d
-    }
-
-    #[test]
-    fn fileset_symbols_by_address() {
-        let d = symtab_fileset();
-        let s = fileset_symbols(
-            &d,
-            &[0xfffffe0007001000, 0xfffffe0007002000, 0xfffffe0007003000],
-        );
-        assert_eq!(s.len(), 2);
-        assert_eq!(s[&0xfffffe0007001000], "_panic");
-        assert_eq!(s[&0xfffffe0007002000], "_kext_lock");
-    }
-
-    #[test]
-    fn a_text_of_the_files_length_is_no_name() {
-        // a string table of one long text, and a symbol at each of its ends
-        let long = 20_000;
-        let ends = [long, LONGEST + 1, LONGEST, 4, 0];
-        let mut d = vec![0u8; 0x100];
-        for (at, v) in [
-            (0, MH_MAGIC_64),
-            (16, 1),
-            (32, LC_SYMTAB),
-            (36, 24),
-            (40, 0x80), // symoff
-            (44, ends.len() as u32),
-            (48, 0x100), // stroff
-            (52, long as u32),
-        ] {
-            d[at..at + 4].copy_from_slice(&v.to_le_bytes());
-        }
-        for (i, end) in ends.into_iter().enumerate() {
-            let at = 0x80 + 16 * i;
-            d[at..at + 4].copy_from_slice(&((long - end) as u32).to_le_bytes());
-            d[at + 4] = 0x0f;
-        }
-        d.extend(std::iter::repeat_n(b'a', long));
-        let lengths = |d: &[u8]| -> Vec<usize> { defined(d, 0).map(|s| s.name.len()).collect() };
-        assert_eq!(lengths(&d), [LONGEST, 4]);
-    }
 
     const PRELINK: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -761,17 +522,6 @@ mod tests {
     }
 
     #[test]
-    fn a_kexts_name_is_in_its_load_command() {
-        let mut d = fileset(&["com.apple.kernel"], PRELINK);
-        assert!(parse(&d).is_ok());
-        for at in [0u32, 8, 31, 0xffff] {
-            d[32 + 24..32 + 28].copy_from_slice(&at.to_le_bytes());
-            let e = parse(&d).unwrap_err().to_string();
-            assert!(e.contains("a kext's name isn't in"), "{at}: {e}");
-        }
-    }
-
-    #[test]
     fn a_kext_set_is_the_kext_and_its_libraries_with_code() {
         let d = fileset(
             &[
@@ -795,8 +545,5 @@ mod tests {
         assert!(kc.set(&["Codeless".into()]).is_err());
         assert!(kc.find("nope").is_err());
         assert!(kc.find("com.apple").is_err(), "several match");
-        // a name that fills its load command, without a NUL
-        let end = 32 + "com.apple.kernel".len();
-        assert_eq!(entry_name(&d, 32, end).unwrap(), "com.apple.kernel");
     }
 }

@@ -21,7 +21,6 @@ pub mod hex;
 pub mod idacheck;
 pub mod interrupt;
 pub mod kc;
-pub mod kcdiff;
 pub mod nexus;
 pub mod pkg;
 pub mod plan;

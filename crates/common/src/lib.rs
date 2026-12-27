@@ -5,5 +5,8 @@
 pub mod fat;
 pub mod filter;
 pub mod git;
+pub mod kc;
+pub mod kcdiff;
+pub mod macho;
 pub mod matching;
 pub mod textdiff;
