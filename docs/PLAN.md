@@ -73,7 +73,8 @@ rda's calls alone, and goes once a release has the fix.
 | `rda emu`: a function run in Unicorn | another tool's work; `mem read --file-bytes` and `rda py` give a harness its segments and imports |
 | Go interface calls by method, Swift's witnesses and vtable slots | the C would read better, but no answer was seen to be wrong without them |
 | Rust functions tagged with their crates | a label, not a correction; `find str` with `xref to` reads the panic locations |
-| a query language (SQL), an MCP server | calls take 5 ms, so the shell is the join; an MCP server costs context and memory even unused |
+| a query language (SQL), an MCP server | calls take 5 ms, so the shell is the join; an MCP server costs context and memory even unused, and rda is a command line, not a service |
+| a preview of what a write would change | the reply shows the object as it is now, and `rda undo` takes it back |
 | ida-domain as rda's Python API | slower and incomplete, and one more API whose names are [guessed wrong](https://github.com/HexRaysSA/ida-nexus/pull/72) |
 | notes on stdout | stdout is the answer, for a program to read; `2>&1` gives both |
 | an output cap | a cut goes unseen in `\| grep`, and a cap [cost one user more tokens](https://github.com/HexRaysSA/ida-nexus/issues/55) than it saved |
