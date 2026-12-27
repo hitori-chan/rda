@@ -284,6 +284,12 @@ pub(super) const ELSEWHERE: &[(&str, &str, &[&str])] = &[
     ("find", "func", &["fn ls"]),
     ("find", "name", &["fn ls", "sym ls"]),
     ("find", "string", &["find str"]),
+    ("find", "strings", &["find str"]),
+    ("find", "imm", &["find const"]),
+    ("find", "immediate", &["find const"]),
+    ("find", "ins", &["find insn"]),
+    ("find", "asm", &["find insn"]),
+    ("find", "xref", &["xref to"]),
     ("mem", "dump", &["mem read"]),
     ("mem", "ls", &["mem map"]),
     ("mem", "list", &["mem map"]),
@@ -431,7 +437,16 @@ pub(super) fn name_subcommands(mut e: clap::Error, argv: &[std::ffi::OsString]) 
         } else if !similar && !path.is_empty() {
             let mut w: Vec<String> = path.iter().map(|s| (*s).to_string()).collect();
             w.extend(words[u..].iter().cloned());
-            if !verbs(cmd).is_empty() {
+            if group == "find" {
+                // `find WORD`: a name, or a text
+                let of = |c: &&str| format!("rda {c} {}", shell_word(word));
+                tips.extend(
+                    ["fn ls", "sym ls", "find str"]
+                        .iter()
+                        .map(of)
+                        .map(Into::into),
+                );
+            } else if !verbs(cmd).is_empty() {
                 // what the verb takes: `patch ls` takes no name
                 let runs = |t: &String| {
                     let words = crate::cmds::tools::split(t).unwrap_or_default();

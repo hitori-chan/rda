@@ -1197,6 +1197,11 @@ fn resolved_slots_are_not_signed() {
         ),
         ["fffffe0007004050 true", "fffffe0007004068 true"]
     );
+    // a range of such addresses, as they are printed
+    assert_eq!(
+        e.ok("dis fffffe0007004050..fffffe0007004068"),
+        e.ok("dis 0xfffffe0007004050 --end 0xfffffe0007004068")
+    );
 }
 
 #[test]

@@ -26,7 +26,10 @@ where
     let argv: Vec<std::ffi::OsString> = argv.into_iter().map(Into::into).collect();
     as_given(argv.clone()).or_else(|e| match read_meant(&e) {
         Some(line) => {
-            let cli = as_given(words_of(&line)).map_err(|_| e)?;
+            let cli = as_given(words_of(&line)).map_err(|m| match m.kind() {
+                clap::error::ErrorKind::DisplayHelp => m, // `fn list --help`: what it takes
+                _ => e,
+            })?;
             let words: Vec<String> = argv
                 .iter()
                 .skip(1)

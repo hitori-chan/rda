@@ -266,7 +266,7 @@ rda dis ADDR [-n N | --end ADDR | -C N]
 | Option | Meaning |
 |---|---|
 | `-n N` | how many instructions (default 20; a function: all of it); `--count N` too |
-| `--end ADDR` | up to this address, inclusive |
+| `--end ADDR` | up to this address, inclusive; `rda dis 0x1000..0x1040` too |
 | `-C N`, `--context N` | N instructions on each side, `>` marking ADDR; for a function, N before and after it |
 
 - With `-o json` an instruction is a row: `address`, `label` (the name

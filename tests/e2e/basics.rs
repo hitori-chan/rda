@@ -98,6 +98,11 @@ fn elf_lists_and_code() {
         e.ok(&["dis", "004011a1", "--end", end, "--count"]),
         e.ok("dis main --count")
     );
+    assert_eq!(
+        e.ok(&["dis", &format!("0x4011a1..0x{end}")]),
+        e.ok(&["dis", "004011a1", "--end", end])
+    );
+    e.fails("dis 0x4011a1..main -n 3", 2, &["says where it ends"]);
 
     // code: dis prints assembly, piped too, whatever the rows' format
     let d = e.ok("dis main");

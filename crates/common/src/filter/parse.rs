@@ -104,6 +104,24 @@ fn wrong((at, token): (usize, Token), message: fmt::Arguments) -> Error {
     }
 }
 
+/// The error where a condition should start (`*init*`, `^init`).
+fn no_field((at, token): (usize, Token)) -> Error {
+    let what = match token {
+        Token::End | Token::Unclosed(_) => {
+            return wrong(
+                (at, token),
+                format_args!("expected a field name, got {token}"),
+            );
+        }
+        Token::Word(w) => format!("\"{w}\" is not a field name"),
+        Token::Stray(c) => format!("expected a field name, got '{c}'"),
+        t => format!("expected a field name, got {t}"),
+    };
+    Error::Parse(format!(
+        "{what} (at offset {at}): a condition starts with a field, as in name ~ 'init' (text, any case) or name =~ '^init' (a regular expression)"
+    ))
+}
+
 fn no_value(got: (usize, Token)) -> Error {
     wrong(got, format_args!("expected a value, got {}", got.1))
 }
@@ -238,16 +256,8 @@ impl<'a> Parser<'a> {
                 self.expect(")")?;
                 Ok(e)
             }
-            Token::Word(name) => {
-                let field = Field::parse(name).ok_or_else(|| {
-                    parse_error(got.0, format_args!("\"{name}\" is not a field name"))
-                })?;
-                self.condition(field)
-            }
-            _ => Err(wrong(
-                got,
-                format_args!("expected a field name, got {}", got.1),
-            )),
+            Token::Word(w) if let Some(field) = Field::parse(w) => self.condition(field),
+            _ => Err(no_field(got)),
         }
     }
 
@@ -711,12 +721,22 @@ mod tests {
     fn messages_and_their_offsets() {
         for (f, want) in [
             ("", "expected a field name, got the end (at offset 0)"),
-            ("'a' = 1", "expected a field name, got 'a' (at offset 0)"),
+            (
+                "'a' = 1",
+                "expected a field name, got 'a' (at offset 0): a condition starts with a field, as in name ~ 'init' (text, any case) or name =~ '^init' (a regular expression)",
+            ),
+            (
+                "*init*",
+                "expected a field name, got '*' (at offset 0): a condition starts with a field, as in name ~ 'init' (text, any case) or name =~ '^init' (a regular expression)",
+            ),
             (
                 "a = 1 AND",
                 "expected a field name, got the end (at offset 9)",
             ),
-            ("a..b = 1", "\"a..b\" is not a field name (at offset 0)"),
+            (
+                "a..b = 1",
+                "\"a..b\" is not a field name (at offset 0): a condition starts with a field, as in name ~ 'init' (text, any case) or name =~ '^init' (a regular expression)",
+            ),
             (
                 "size 5",
                 "expected an operator after size, got 5 (at offset 5)",

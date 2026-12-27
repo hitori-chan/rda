@@ -78,6 +78,7 @@ fn another_tools_word_for_a_read_runs_it() {
         ("decompile main", "dec main"),
         ("-d x disasm main -n 8", "-d x dis main -n 8"),
         ("fn list foo", "fn ls foo"),
+        ("find imm 0x10", "find const 0x10"),
         ("find fn foo", "fn ls foo"),
         ("class show X", "class get X"),
         ("fn get_ main", ""),
@@ -110,6 +111,9 @@ fn another_tools_word_for_a_read_runs_it() {
             assert_eq!(format!("{:?}", got.unwrap()), format!("{want:?}"), "{line}");
         }
     }
+    let help = try_parse_from(argv("fn list --help")).unwrap_err();
+    assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
+    assert!(help.to_string().contains("rda fn ls"), "{help}");
 }
 
 #[test]
@@ -180,6 +184,11 @@ fn parse_errors_say_what_was_meant() {
         ("cg --callees main", "rda cg callees main", None),
         ("fn -f 'size > 9'", "rda fn ls -f 'size > 9'", None),
         ("find sym enable", "rda sym ls enable", None),
+        (
+            "-d x find enable",
+            "rda -d x fn ls enable\n  tip: rda -d x sym ls enable\n  tip: rda -d x find str enable",
+            None,
+        ),
         ("str xref 0x10", "rda xref to 0x10", None),
         // another tool's command: rda's
         (

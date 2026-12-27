@@ -14,11 +14,29 @@ use crate::say;
 use crate::session::Session;
 
 pub fn dis(app: &App, s: &Session, a: &DisArgs) -> Result<String> {
+    // `A..B`; no name starts with a digit, but a Rust symbol has `..` in it.
+    // Six hex digits are an address, as rda prints it (`fffffe00…`)
+    let address = |s: &str| {
+        s.starts_with(|c: char| c.is_ascii_digit())
+            || s.len() >= 6 && s.bytes().all(|c| c.is_ascii_hexdigit())
+    };
+    let (from, to) = match a.target.split_once("..") {
+        Some((from, to)) if address(from) && !to.is_empty() => {
+            if a.end.is_some() || a.num.is_some() || a.context.is_some() {
+                return Err(usage(format!(
+                    "{} says where it ends: no --end, -n or -C with it",
+                    a.target
+                )));
+            }
+            (from, Some(to))
+        }
+        _ => (a.target.as_str(), a.end.as_deref()),
+    };
     let m = args([
-        ("target", json!(a.target)),
+        ("target", json!(from)),
         ("n", json!(a.num)),
         ("few", json!(few(&a.q))),
-        ("end", json!(a.end)),
+        ("end", json!(to)),
         ("context", json!(a.context)),
     ]);
     list(app, s, "dis", m, &a.q, None, None, false, Some(Format::Asm))
