@@ -297,6 +297,7 @@ def held(functions: list[int]):
             for f, (c, _) in _held().items():
                 keep(f, c)
     mine = {f: _held()[f] for f in functions if f in _held() and keep(f, _held()[f][0])}
+    mine |= {f: ("", False) for f in functions if f not in mine and _as_its_function(f)}
     for f, (_, alone) in mine.items():
         if not alone:
             ida_nalt.set_userti(f)
@@ -310,6 +311,17 @@ def held(functions: list[int]):
                 ida_nalt.clr_userti(f)
             else:
                 keep(f, c)
+
+
+def _as_its_function(f: int) -> bool:
+    """`f` is a stub of a function with `...`, and has its prototype. Its
+    callers call it by the stub, to which Hex-Rays gives one without, also
+    where it knows the function's."""
+    t = ida.thunk_target(f)
+    if t is None or ida_nalt.is_userti(f) or (its := _given(t)) is None or not its.is_func():
+        return False
+    had = _given(f)
+    return had is not None and had.equals_to(its) or ida_typeinf.apply_tinfo(f, its, ida_typeinf.TINFO_GUESSED)
 
 
 def for_callers(f: int) -> ida_typeinf.func_type_data_t | None:

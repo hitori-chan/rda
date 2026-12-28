@@ -2210,6 +2210,7 @@ fn a_programs_variadic_functions() {
     for (by, enter) in [("gcc", "sub_1250"), ("clang", "sub_1290")] {
         let c = |db: &str, f: &str| e.ok(&format!("-d {db} dec {f}"));
         let right = |db: &str| {
+            has(&c(db, ".log_to"), &["log_to(", ", ...)\n{"]); // its stub, which they call
             has(
                 &c(db, "copies"),
                 &[" a1, ", " a2)\n{", "reads(a1, 1", "a2, 2)"],
@@ -2241,7 +2242,7 @@ fn a_programs_variadic_functions() {
         e.ok(&format!("-d {by} close"));
         let old = format!("{by}-old");
         e.ok(&format!("open {file} --name {old} --fresh --no-recover"));
-        for f in ["opens", "says", "reads", "copies", "log_to"] {
+        for f in [".log_to", "opens", "says", "reads", "copies", "log_to"] {
             c(&old, f);
         }
         let found = e.obj(&format!("-d {old} open {file} --recover"));

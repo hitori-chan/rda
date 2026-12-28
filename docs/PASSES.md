@@ -226,7 +226,8 @@ A decompile of such a function leaves the prototype (`variadic.held`). Some
 read an optional argument straight from its register (`open`'s third):
 their own C has it as a parameter, their callers' the `...`, and `dec` says
 so. `lvar rename` and `retype` of a parameter that is named keep the `...`;
-of another they can't, and say so.
+of another they can't, and say so. Its import stub gets the same prototype,
+also where IDA knows the function itself: callers call it by the stub.
 
 It runs after `uncalled`, which makes the functions only jumps lead to: IDA
 has such a one as a part of its callers.

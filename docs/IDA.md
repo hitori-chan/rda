@@ -160,6 +160,9 @@ B-tree's header page holds "B-tree v2" at offset 19, and `isTreeOpen` at
   function: it keeps one marked as a person's (`set_userti`) alone. It
   finds by itself that a function takes a variable number of arguments
   only where that keeps SSE registers.
+- **A decompile of an import's stub** gives it a prototype without the
+  `...` of its function, and every call through it then lacks the arguments
+  after the named ones.
 - **A guessed `void` return** is taken as it is; `__int64` lets Hex-Rays
   find the return. A tail-call thunk's arguments come from its callee's,
   once that is decompiled.
