@@ -3,17 +3,23 @@
 //! top-level help, the examples under some commands, and the one-line
 //! global-options footer of every subcommand's help.
 //!
-//! `commands` holds every command and its arguments, `help` the help's
-//! colors, groups, examples and layout, `parse` the argv clap misreads
-//! and the tips under an error.
+//! `commands` holds every command, `code`, `data` and `annotate` most of
+//! their arguments, `help` the help's colors, groups, examples and layout,
+//! `parse` the argv clap misreads and the tips under an error.
 
+mod annotate;
+mod code;
 mod commands;
+mod data;
 mod help;
 mod parse;
 
 use clap::{Args, Parser};
 
+pub use annotate::*;
+pub use code::*;
 pub use commands::*;
+pub use data::*;
 pub use help::{STYLES, command};
 #[cfg(test)]
 pub(crate) use parse::argv;
