@@ -2167,6 +2167,26 @@ fn code_a_compiler_outlined() {
     has(&e.ok("dec twice"), &["return sub_10638(a1, a1);"]);
 }
 
+/// outlined_once.s: a part called once, one that passes on an address in its
+/// caller's stack, and one between them that could be a function; and what
+/// looks like one and is none.
+#[test]
+fn code_a_compiler_outlined_once() {
+    let e = Env::new(&["outlined_once"]);
+    let found = e.obj("open outlined_once");
+    assert_eq!(found["outlined"], 3, "{found}");
+    let one = e.ok("dec one");
+    has(&one, &["get(a1, a1[1])", "get(&v3, 0x10)"]);
+    let two = e.ok("dec two");
+    has(&two, &["put(1, result)", "get(&v4, 0x10)", "put(1, v3)"]);
+    // the C of what jumps to a gate lacks the number it leaves for it: that
+    // there are two shows only where they are called
+    let used = e.ok("dec use");
+    has(&used, &["sub_104C0", "sub_104C8"]);
+    lacks(&used, &["gate"]);
+    has(&e.ok("dec next"), &["sub_104F4"]);
+}
+
 /// IDA marks them itself in a Mach-O, by their names, and cuts the C off
 /// where one jumps to a function of another file, which it has none of.
 #[test]

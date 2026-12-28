@@ -64,6 +64,10 @@ WHOLE = {
     "zero": [0x6F00E400, 0x3D800100, 0xD65F03C0],  # movi v0.2d, #0; str q0, [x8]; ret
     # ldr w9, [x8]; bfxil w9, w0, #0, #6; stp x1, x10, [x8, #8]; str w9, [x8]; ret
     "bit field": [0xB9400109, 0x33001409, 0xA900A901, 0xB9000109, 0xD65F03C0],
+    "gate": [0xD280028F, 0x17FFCA6C],  # mov x15, #20; b …: assembly
+    "enter": [0xD10D43FF, 0xA90087E0, 0x14001000],  # sub sp, sp, #848; stp x0, x1, [sp, #8]; b …: assembly
+    "pick": [0x910003E8, 0xB8605900, 0xD65F03C0],  # mov x8, sp; ldr w0, [x8, w0, uxtw #2]; ret
+    "ninth": [0xF94003E0, 0x14001000],  # ldr x0, [sp]; b …
 }
 PARTS = {
     "x9": [0xAA1303E0, 0xF94006A9, 0xD65F03C0],  # mov x0, x19; ldr x9, [x21, #8]; ret
@@ -74,6 +78,16 @@ PARTS = {
     "cmp": [0xB9400008, 0x71000D1F, 0xD65F03C0],  # ldr w8, [x0]; cmp w8, #3; ret
     "tables": [0xF9400901, 0xD2800022, 0xD65F03C0],  # ldr x1, [x8, #16]; mov x2, #1; ret
     "keeps": [0xF90007F3, 0xD65F03C0],  # str x19, [sp, #8]; ret
+    "passes": [0xA90023E9, 0x14001000],  # stp x9, x8, [sp]; b …
+    "epilogue": [0xA8C17BFD, 0x14001000],  # ldp x29, x30, [sp], #16; b …
+}
+LENDS = {
+    "address": [0x910043E0, 0x52800401, 0x14001000],  # add x0, sp, #16; mov w1, #32; b …
+    "store": [0xF90007E0, 0xD65F03C0],  # str x0, [sp, #8]; ret
+}
+HINTS = {
+    "stack": [0xF94003E0, 0x14001000],  # ldr x0, [sp]; b …
+    "loads": [0xF9400408, 0xD65F03C0],  # ldr x8, [x0, #8]; ret
 }
 # how functions begin where x27 and x28 are the language's own, and in C
 OCAML = [0xF9400790, 0xD100437B, 0xEB10037F, 0x54000043]  # ldr x16, [x28, #8]; sub x27, x27, #16; cmp x27, x16; b.lo #8
@@ -84,12 +98,38 @@ class Proof(unittest.TestCase):
     def test_whole_functions(self):
         for name, code in WHOLE.items():
             with self.subTest(name):
-                self.assertFalse(proof.proved(code, 0, False))
+                self.assertNotEqual(proof.sign(code, 0, False), proof.PROVED)
 
     def test_parts(self):
         for name, code in PARTS.items():
             with self.subTest(name):
                 self.assertTrue(proof.proved(code, 0, False))
+
+    def test_the_stack_of_a_caller(self):
+        for name, code in LENDS.items():
+            with self.subTest(name):
+                self.assertFalse(proof.proved(code, 0, False))
+                self.assertEqual(proof.sign(code, 0, False), proof.PROVED)
+
+    def test_what_few_functions_do(self):
+        for name, code in HINTS.items():
+            with self.subTest(name):
+                self.assertEqual(proof.sign(code, 0, False), proof.HINTED)
+        for name in ("getpid", "per_ten", "is_null", "saves", "smull", "gate", "pick"):
+            with self.subTest(name):
+                self.assertEqual(proof.sign(WHOLE[name], 0, False), proof.PLAIN)
+        pair = [0xAA0003E1, 0xD2800020, 0xD65F03C0]  # mov x1, x0; mov x0, #1; ret
+        self.assertEqual(proof.sign(pair, 0, False), proof.PLAIN)
+        three = [0xAA1F03E2, 0xD65F03C0]  # mov x2, xzr; ret
+        self.assertEqual(proof.sign(three, 0, False), proof.HINTED)
+        self.assertEqual(proof.sign(three, a64.bits(20, 21, 22), False), proof.PLAIN)  # Swift returns four
+        adds = [0x52800028, 0xB8280008, 0xD65F03C0]  # mov w8, #1; ldadd w8, w8, [x0]; ret
+        self.assertEqual(proof.sign(adds, 0, False), proof.PLAIN)
+        stack = [0x910003E0, 0xD65F03C0]  # mov x0, sp; ret: where the stack is
+        self.assertEqual(proof.sign(stack, 0, False), proof.PLAIN)
+        field = [0xF9400A80, 0xD65F03C0]  # ldr x0, [x20, #16]; ret: Swift's, in a program of C
+        self.assertEqual(proof.sign(field, 0, False), proof.SWIFTS)
+        self.assertEqual(proof.sign([0xF9400A60, 0xD65F03C0], 0, False), proof.PROVED)  # x19
 
     def test_a_part_may_look_at_what_is_left(self):
         self.assertFalse(proof.proved(PARTS["leaves"], 0, True))
@@ -106,18 +146,22 @@ class Proof(unittest.TestCase):
 
 
 class Among(unittest.TestCase):
-    def among(self, held, callers):
-        return proof.among(held, lambda f: callers.get(f, [f - 1]))
+    def among(self, signs):
+        """`signs`: a whole function (.), a part proved (P), hinted at (h), like Swift's (s), or none of these (-); those found, by place."""
+        sign = {".": None, "P": proof.PROVED, "h": proof.HINTED, "s": proof.SWIFTS, "-": proof.PLAIN}
+        found = proof.among([(i * 16, sign[c]) for i, c in enumerate(signs, 1)])
+        return "".join("x" if i * 16 in found else "." for i in range(1, len(signs) + 1))
 
     def test_between_two(self):
-        held = [(10, None), (20, True), (30, False), (40, True), (50, False), (60, None), (70, True)]
-        self.assertEqual(self.among(held, {20: [11], 30: [12, 13]}), {20, 30, 40, 70})
+        self.assertEqual(self.among(".P-P-.P"), ".xxx..x")
 
-    def test_what_another_file_calls_is_a_function(self):
-        held = [(10, None), (20, True), (30, False), (40, True), (50, None), (60, True), (70, False), (80, True)]
-        callers = {20: [11], 40: [12], 60: [51], 80: [52]}
-        self.assertEqual(self.among(held, callers | {30: [12, 55], 70: [51, 52]}), {20, 40, 60, 70, 80})
-        self.assertEqual(self.among(held, callers | {30: [12], 70: [11, 52]}), {20, 30, 40, 60, 80})
+    def test_a_hint_counts_with_a_part(self):
+        self.assertEqual(self.among("-h-P-h-."), ".xxxxx..")
+        self.assertEqual(self.among(".h-h..P."), "......x.")
+
+    def test_one_like_swifts_counts_right_beside(self):
+        self.assertEqual(self.among(".ssPs-s."), ".xxxx...")
+        self.assertEqual(self.among(".s.sh-s."), "........")
 
 
 if __name__ == "__main__":

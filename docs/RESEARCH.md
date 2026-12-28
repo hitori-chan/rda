@@ -10,7 +10,7 @@ about each.
 | IDA analyses a kext in 8 s, Ghidra in 103 s; rda's passes take 10 s more and recover the 7 functions IDA misses | [IDA and Ghidra](#ida-and-ghidra-on-the-kext) |
 | rda finds 4,708 virtual calls in that kext; tools that follow one of the two forms of a slot's offset find 2,651 | [Virtual calls](#virtual-calls) |
 | Opened by itself, that kext has references at 2 of its 4,778 virtual call sites in IDA, and at 1,398 after rda's passes | [Virtual calls](#virtual-calls) |
-| Where a compiler outlined code (`-Oz`), 712 of 1,025 functions' C has the right parameters in IDA, 996 after rda's passes | [Code a compiler outlined](#code-a-compiler-outlined) |
+| Where a compiler outlined code (`-Oz`), 1,261 of 1,938 functions' C has the right parameters in IDA, 1,834 after rda's passes | [Code a compiler outlined](#code-a-compiler-outlined) |
 | In a stripped Go program 1,173 of 1,187 functions decompile with the right parameters, 420 in plain IDA | [Go programs](#go-programs) |
 | A first search takes seconds to minutes, the next of its kind milliseconds to 1.2 s | [Searches](#searches) |
 | The C `find c` searches differs from a rebuild's in 5 of a kext's 2,715 functions; in 149 if it isn't settled | [`find c`](#find-c) |
@@ -274,37 +274,41 @@ functions whose C has more or fewer parameters than the source:
 
 ### Code a compiler outlined
 
-libgit2 1.5.1 and zlib for AArch64 (clang 23, `-Oz`), 5,200 functions and
-the 2,030 parts the compiler made of them, with its names for these as the
-answers (2026-12-27):
+Programs for AArch64, stripped, with the compiler's names for its parts as
+the answers (2026-12-28). In the last two the linker dropped what nothing
+uses, so many parts are called once:
 
-- **The [`outlined` pass](PASSES.md#code-a-compiler-outlined) finds** 1,943
-  of the parts with the names stripped, and takes none of the functions for
-  one. With the names, all but two, which jump back to their callers; IDA
-  marks none.
-- **Where there is none** it marks none: the same sources without
-  outlining at `-O0`, `-O1`, `-O2`, `-Os` and `-Oz` (24,469 functions),
-  and static programs with musl and zstd (2,332). Of the 209,000
-  functions of two kernelcaches short and straight enough, whoever calls
-  them, it takes none that has a name for one, nor any but assembly and
-  obfuscated code (109). It takes an assembly statement in a function of
-  its own for one where that does a compare alone, or leaves its result
-  unused.
-- **The C** of 1,025 functions, held to that of a build without outlining:
+| | functions | parts | the [`outlined` pass](PASSES.md#code-a-compiler-outlined) finds |
+|---|---|---|---|
+| libgit2 1.5.1 and zlib, clang 23 `-Oz` | 3,178 | 2,030 | 1,973 |
+| a Rust program (regex, syn, toml_edit), `opt-level = "z"` | 9,932 | 6,135 | 6,091 |
+| AWS-LC, `-Oz` | 1,984 | 1,215 | 1,170 |
+| libc++, `-Oz` | 2,086 | 1,002 | 969 |
+
+- **It takes none of their functions for a part.** Nor any in the same
+  sources without outlining, at `-O0`, `-O2`, `-Os` and `-Oz`, or in
+  Debian's libssl, libsqlite3 and libm, which GCC built. In its libcrypto
+  it takes seven routines, in assembly, that work on registers of those
+  that call them.
+- **Those it misses** do nothing a function wouldn't: `mov w0, #1; ret`.
+  IDA marks none by itself; with the names, in an ELF too, it takes all but
+  those that jump back to their callers.
+- **Apple's code**, its names for the parts left aside: 6,503 of the 6,835
+  in macOS 27.3's kernelcache, and 31 more of its 244,863 functions, which
+  look like parts without the name.
+- **The C** of libgit2's 1,938 exported functions, held to that of a build
+  without outlining:
 
 | | parameters: equal, fewer, more | as many calls |
 |---|---|---|
-| without the pass | 712, **253**, 60 | 762 |
-| with | 996, **18**, 11 | 994 |
+| without the pass | 1,261, 513, 162 | 957 |
+| with | 1,834, 12, 92 | 1,691 |
 
-- **An Apple GPU's firmware** (G15C, no names; 961 functions): 157 are
+- **An Apple GPU's firmware** (G15C, no names; 961 functions): 158 are
   parts. Hex-Rays gave 24 of the functions no C, at calls of 15 it could
-  not match with their prototypes; it gives all of them C now. The C of
-  each of the 219 functions that call a part changed.
-- **A display coprocessor's** has 1,181 parts in 17,034 functions. In a
-  kernelcache's 37,048 the pass found two of its own: XNU's assembly,
-  which passes things in registers as it likes.
-- **Time**: 0.5 s for those 17,034 functions.
+  not match with their prototypes; it gives all of them C now.
+- **A display coprocessor's** has 1,344 parts in 17,036 functions. The pass
+  takes under 2 s for them.
 
 ### Windows programs
 

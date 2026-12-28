@@ -78,8 +78,8 @@ PASSES = [  # rda's own: name, version, what it does (progress), the pass; the l
     ("pointers", 4, "pointers", pointers.run),
     # 2: two shared parts in one function; 3: those nothing refers to, on more processors
     ("uncalled", 3, "functions nothing calls", uncalled.run),
-    # 2: registers from the instruction, not from IDA; what is no part any more is unmarked
-    ("outlined", 2, "code the compiler outlined", outlined.run),
+    # 2: registers from the instruction, not from IDA; what is no part any more is unmarked; 3: those called once
+    ("outlined", 3, "code the compiler outlined", outlined.run),
     # 2: `double` before the `...`; AArch64 with SIMD registers; behind `uncalled`; 3: a stub's
     ("variadic", 3, "functions with a variable number of arguments", variadic.run),
     ("imports", 1, "other images' addresses", pointers.imports),

@@ -248,17 +248,21 @@ gone, the C of the callers lacks what it does, has parameters nobody
 passes, or there is none ([measured](RESEARCH.md#code-a-compiler-outlined)).
 
 `outlined` (`recover/outlined.py`) marks such a part (`FUNC_OUTLINE`). It
-is short, has no jump inside and no name, and is called or jumped to from
-two places or more, but nothing points at it. And it does what no whole
-function does:
+is short, has no jump inside and no name, and is called or jumped to, but
+nothing points at it. And it does what no whole function does:
 
 - it reads a register no caller sets for a function (`x9` to `x14`, `x19`
   to `x29`), or the flags; one that keeps them all in memory, as
   `setjmp` does, isn't taken for one;
 - it changes one of `x19` to `x29` without saving it;
-- it leaves a value where no caller looks (`x9`, the flags of a `cmp`); a
-  load, a zero or a compare's difference there says nothing;
-- it returns with the stack moved.
+- it returns with a value where no caller looks (`x9`, the flags of a
+  `cmp`); a load, a zero or a compare's difference there says nothing, nor
+  does one left for a function it jumps to: assembly does that, as XNU's
+  `mov x15, #20; b …`, a gate's number;
+- it returns with the stack moved;
+- without a frame of its own, it passes on an address in the stack, puts
+  a register there that it didn't set (`stp x9, x8, [sp]`), or returns
+  having put something there: it is its caller's.
 
 Which registers an instruction reads and sets comes from its bits
 (`a64.py`), not from IDA: it has `umull` set its first source, and `svc`
@@ -266,12 +270,16 @@ read nothing. Code with an instruction that says too little, as `svc`,
 is no part. Swift's `x20` to `x22`, in which its functions get and
 return something, say nothing; nor do any of these registers where one
 in 20 of the program's whole functions reads one at once, as in OCaml,
-Dart or Haskell.
+Dart or Haskell. Functions nothing refers to don't count there: IDA makes
+some of the code that handles an exception, which goes on in the registers
+of another.
 
-Those between two such parts, with nothing else there, are parts too, if
-what calls them is of the same file: a compiler puts them one after
-another, behind a file's functions. A mark the pass made and wouldn't make
-now goes when it runs again; a person's stays.
+A compiler puts the parts one after another, behind a file's functions.
+So one beside them is a part too where it uses the stack without a frame,
+or returns with something in `x2` to `x15`, which few functions do; and so
+are those between two parts, with nothing else there. One that only reads
+`x20` or `x22`, as Swift's functions do, is one right beside a part. A mark the pass made and wouldn't make now
+goes when it runs again; a person's stays.
 
 **The stack.** A part may save the registers of a function and make its
 frame. IDA takes the call for one that leaves the stack where it was, and
@@ -283,8 +291,9 @@ move along.
 Not marked, so its callers' C calls it: one that ends with a jump into a
 function that calls it, for which Hex-Rays has no C once it is in place,
 or to where IDA has no function (another file's, in a Mach-O object),
-where the C would end; and one at the edge of its kind that nothing shows
-to be a part (4 in 100). Go's compiler makes none.
+where the C would end; and one at the edge of its kind that does nothing
+a function wouldn't, as `mov w0, #3; b …` (up to 3 in 100). Go's compiler
+makes none.
 
 ## Segments and memory
 

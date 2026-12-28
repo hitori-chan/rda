@@ -7,7 +7,7 @@ Hex-Rays puts such code back into the C of those that call it, where IDA says
 it is outlined; IDA does by that name alone. Without it their C is wrong: it
 lacks what the part does, has parameters nobody passes, or there is none.
 
-A part is known by what no whole function does (`proof.proved`), or stands among
+A part is known by what no whole function does (`proof.sign`), or stands among
 those that are (`proof.among`): a compiler puts them behind a file's functions.
 One that saves the registers of a function moves its stack, which IDA counts
 from the instructions: it is told so where that one is called (`_stack`).
@@ -29,6 +29,7 @@ from . import a64, flow, proof
 _NAME = re.compile(r"_?OUTLINED_FUNCTION_(\d|PROLOG_|EPILOG_)")
 _LONGEST = 256  # bytes of a part: they are short
 _BTI = 0xD503245F, 0xD50324DF  # `bti c`, `bti jc`: something may point here
+_CHECK = [0xCA1E07D0, 0xB6F00050, 0xD4388E20]  # eor x16, x30, x30, lsl #1; tbz x16, #62, #8; brk #0xc471
 _CALLS = {ida_xref.fl_CN, ida_xref.fl_CF}
 _BLOB = "O"  # in the passes' node: the functions this one marked
 
@@ -80,13 +81,16 @@ def parts() -> set[int]:
     """The functions that are such a part."""
     code = {f: _named(f) or _code(f) for f in ida.functions()}
     whole, first = proof.sample([f for f, c in code.items() if c is None])
-    own = proof.carried([_words(f, first) for f in whole]) | _swift()
+    # nothing refers to what handles an exception, which IDA has as functions: it goes on in another's registers
+    own = proof.carried([_words(f, first) for f in whole if any(True for _ in ida.refs_to(f))]) | _swift()
     maybe = {f for f, c in code.items() if c}
 
-    def proved(f: int, c: list[int] | bool | None) -> bool | None:
-        return proof.proved(c, own, _target(f + 4 * len(c) - 4) in maybe) if isinstance(c, list) else c
+    def sign(f: int, c: list[int] | bool | None) -> int | None:
+        if isinstance(c, list):
+            return proof.sign(c, own, _target((ida.func_end(f) or f) - 4) in maybe)
+        return proof.PROVED if c else None
 
-    return proof.among([(f, proved(f, c)) for f, c in code.items()], _callers)
+    return proof.among([(f, sign(f, c)) for f, c in code.items()])
 
 
 def _named(f: int) -> bool | None:
@@ -97,22 +101,24 @@ def _named(f: int) -> bool | None:
 def _code(f: int) -> list[int] | None:
     """The instructions of `f`, if it may be one: code without a jump in it,
     that has no name but one given since it was marked, and that others call
-    or jump to, two at least, but nothing points at."""
+    or jump to, but nothing points at. One may be enough: a linker drops the
+    others that nothing uses. But a call of what comes next is a place in a
+    function (`bl .+4`). It is without the check of the return address that
+    arm64e has before a last jump."""
     end, flags = ida.func_end(f), ida.func_flags(f)
     if end is None or not 8 <= end - f <= _LONGEST or len(code := _words(f, (end - f) // 4)) * 4 != end - f:
         return None
+    if code[-4:-1] == _CHECK:
+        del code[-4:-1]
     if not a64.leaves(code[-1]) or code[0] in _BTI or ida_nalt.is_userti(f) or len(ida.chunks(f)) > 1:
         return None
     if any(a64.leaves(w) or a64.branches(w) or a64.uses(w) is None and not a64.calls(w) for w in code[:-1]):
         return None
     if ida_bytes.has_user_name(ida_bytes.get_flags(f)) and not flags & ida_funcs.FUNC_OUTLINE:
         return None
-    at = [_target(x.frm) if x.iscode else None for x in ida.refs_to(f)]
-    return code if len(at) > 1 and set(at) == {f} else None
-
-
-def _callers(f: int) -> list[int]:
-    return [x.frm for x in ida.refs_to(f)] or [f]
+    at = {x.frm: _target(x.frm) if x.iscode else None for x in ida.refs_to(f)}
+    inside = f - 4 in at and a64.calls(ida_bytes.get_dword(f - 4))
+    return code if set(at.values()) == {f} and not inside else None
 
 
 def _words(ea: int, count: int) -> list[int]:
