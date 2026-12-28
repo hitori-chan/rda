@@ -442,6 +442,10 @@ fn firmware_c_text() {
         &[number],
     );
     has(
+        &e.run("find c '0x7A9) = ' -f 'function ~ ctx_get'").err,
+        &[number],
+    );
+    has(
         &e.run("find c 'g_cfg + 0x7A8)'").err,
         &["`rda xref to '*(g_cfg + 0x7a8)'`"],
     );

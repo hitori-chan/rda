@@ -860,9 +860,9 @@ An index, or `find c`'s C, that isn't built when the command's time runs
 out, or when SIGTERM stops it (`timeout 60 rda …`), goes on being built
 in the same IDA process, a slice at a time, so other commands still get
 through. The same command answers at once when it is done; run before
-then, it goes on with that build. `rda status` shows it, and `rda close`
-stops it. One estimated at over 30 minutes
-doesn't start: the command says how long it would take.
+then, it goes on with that build. `rda status` shows it. `kill PID` stops
+it, and what it built is kept; so does `rda close`. One estimated at over
+30 minutes doesn't start: the command says how long it would take.
 
 After SIGTERM the recovery passes go on too. A command that needs them
 waits for them (one that comes in the middle of a pass, up to its

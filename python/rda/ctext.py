@@ -22,7 +22,7 @@ import zlib
 
 import ida_name
 
-from . import addrs, codeindex, ctx, decomp, err, fmt, hooks, ida, names, persist, printed
+from . import addrs, codeindex, ctx, decomp, err, fmt, hooks, ida, imports, names, persist, printed
 from .registry import command
 
 # function → its lines (address, text); function → why Hex-Rays failed:
@@ -52,7 +52,8 @@ _first: dict = {}  # search → `_likely`'s answer: (revision, functions, words)
 _REGEXISH = re.compile(r"\\[\\.+*()\[\]|dswbS]|\.\*|\|")  # `\+`, `.*`, `a|b`: written as a regular expression
 # `+ 0x678)`, `a1 + 0x678)`: a byte offset from a pointer, as the C may not print it
 _OFFSET = re.compile(r"(?:([A-Za-z_$][\w$]*)\s*)?\\?\+\s*(0x[0-9A-Fa-f]+)L*(?:\\?\)|$)")
-_NUMBER = re.compile(r"\W*(0x[0-9A-Fa-f]+)L*\W*")  # that alone: `0xC060`, `0x19B4) = `
+_ALONE = re.compile(r"\W*(0x[0-9A-Fa-f]+)L*\W*")  # that alone: `0xC060`, `0x19B4) = `
+_SYMBOL = re.compile(r"\W*([A-Za-z_][\w$]*)\W*")  # `qword_10071DAC4E8`, `&g_dev`
 
 
 @command("find_c")
@@ -125,6 +126,8 @@ def find_c(args: dict) -> dict:
     while True:
         todo = [f for f in funcs if f not in known and f not in failed]
         if len(todo) > MANY:
+            if first and (note := _elsewhere(args["pattern"], False)):
+                ctx.note(note)  # what answers at once, before the wait
             going, likely = _likely(args, set(funcs))
             if going is not None:
                 return {"continue": {"decompiling": True, "ordering": True}, "progress": going}
@@ -140,6 +143,8 @@ def find_c(args: dict) -> dict:
                 # the client stops once it can't end in the command's time, the likely ones read
                 if left is not None and (f not in likely or len(likely) > 2 * MANY):
                     out["left"] = round(left, 1)
+                    # what most likely has the pattern: no use in waiting on
+                    out["likely_read"] = bool(likely) and f not in likely
                     out["left_hint"] = (
                         f"{len(todo) - i} of {len(funcs)} functions are left to decompile, once per IDA process"
                         + ("" if scoped else ": -f 'image ~ NAME' or -f 'function ~ NAME' searches fewer")
@@ -250,7 +255,9 @@ def _likely(args: dict, funcs: set[int]) -> tuple[str | None, dict[int, int]]:
     for word in dict.fromkeys(_NAME.findall(pattern)):
         ea = ida_name.get_name_ea(ida.BADADDR, word)
         if ea != ida.BADADDR:
-            found[word, ea] = {f for x in ida.refs_to(ea) if (f := ida.func_start(x.frm)) is not None}
+            # an import's callers call its stub, or by the linker's pointer to it
+            at = [ea, *imports.stubs_of(ea), *imports.cells(ea)]
+            found[word, ea] = {f for a in at for x in ida.refs_to(a) if (f := ida.func_start(x.frm)) is not None}
     numbers = {m[1]: pattern[: m.start()].rstrip().endswith("+") for m in _NUMBER.finditer(pattern)}
     numbers = {n: offset for n, offset in numbers.items() if int(n, 0) >= 0x10}
     if numbers:
@@ -455,11 +462,18 @@ def _named(f: int) -> str:
 
 
 def _elsewhere(pattern: str, found: bool) -> str | None:
-    """What finds the offset or the number the pattern is of, from the
-    instructions: a number alone, where the C didn't."""
+    """What finds the offset, the number or the name the pattern is of, from
+    the instructions: the last two alone, where the C didn't."""
     if m := _OFFSET.search(pattern):
         return _scaled(m.group(1), int(m.group(2), 16))
-    if found or not (m := _NUMBER.fullmatch(pattern)):
+    if found:
+        return None
+    if m := _SYMBOL.fullmatch(pattern):
+        ea = ida_name.get_name_ea(ida.BADADDR, m.group(1))
+        if ea == ida.BADADDR or ida.func_start(ea) is not None:
+            return None
+        return f"from the instructions, without the C: `rda xref to {fmt.word(m.group(1))}` lists what uses it"
+    if not (m := _ALONE.fullmatch(pattern)):
         return None
     n = fmt.hx(int(m.group(1), 16))
     return (

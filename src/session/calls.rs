@@ -43,8 +43,9 @@ pub(super) fn out_of_time(cmd: &str, limit: f64, progress: Option<&str>) -> Erro
 
 /// `left` seconds more, by an early and rough rate, are far past what is
 /// left of `limit` after `spent` (0: no limit).
-fn past_time(left: f64, limit: f64, spent: f64) -> bool {
-    limit > 0.0 && left > 4.0 * (limit - spent)
+fn past_time(left: f64, limit: f64, spent: f64, likely_read: bool) -> bool {
+    let sure = if likely_read { 1.5 } else { 4.0 };
+    limit > 0.0 && left > sure * (limit - spent)
 }
 
 /// A command that can't end in its time, said once its rate shows it
@@ -212,7 +213,12 @@ impl Session {
                     .is_some_and(|c| c.keys().any(|k| k != "_drained"));
                 needs = left;
                 if let Some(left) = left
-                    && past_time(left, limit, t0.elapsed().as_secs_f64())
+                    && past_time(
+                        left,
+                        limit,
+                        t0.elapsed().as_secs_f64(),
+                        r.value["likely_read"] == true,
+                    )
                 {
                     self.end();
                     let why = r.value.get("left_hint").and_then(Json::as_str);
@@ -534,8 +540,10 @@ mod tests {
         assert_eq!(e.msg, "IDA stopped dec after 5 s");
         // one that can't end in its time says so at once (hours of a 60 s
         // limit, not a minute past it), with how to narrow it
-        assert!(past_time(7300.0, 60.0, 4.0) && !past_time(100.0, 60.0, 4.0));
-        assert!(!past_time(7300.0, 0.0, 4.0));
+        assert!(past_time(7300.0, 60.0, 4.0, false) && !past_time(100.0, 60.0, 4.0, false));
+        assert!(!past_time(7300.0, 0.0, 4.0, true));
+        // sooner once what most likely has the pattern is read
+        assert!(past_time(100.0, 60.0, 4.0, true) && !past_time(80.0, 60.0, 4.0, true));
         let Error::Remote(e) = too_long("find_c", 7300.0, 60.0, Some("9 of 12 functions are left"))
         else {
             panic!("not a remote error");

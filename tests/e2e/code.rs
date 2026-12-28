@@ -3045,7 +3045,7 @@ fn call_arguments() {
         &o,
         &[
             "tip: it goes on in the background (pid ",
-            "`rda status` shows it",
+            "; `rda status` shows it, `kill ",
         ],
     );
     let building = |e: &Env| -> Vec<String> {
@@ -3261,7 +3261,7 @@ len(r["rows"])"#
 fn find_c_reads_the_likely_functions_first() {
     // out of its time it prints the matches it has, says how many functions
     // it read, and fails; the build goes on, and the whole answer follows
-    let e = Env::new(&["masks.o"]);
+    let e = Env::new(&["masks.o", "hello"]);
     e.obj("open masks.o");
     let slow = r#"py 'T, C = rda.ctext, rda.ctx.Call
 T.MANY = 3; T.whole = T.decomp.decompile, C.over
@@ -3305,6 +3305,21 @@ T.decomp.decompile = lambda f, **k: (__import__("time").sleep(1), T.whole[0](f, 
     assert!(o.code == 1 && o.out.is_empty(), "{o:?}");
     has(&o.err, &["no match yet in the ", " functions read so far"]);
     end(&o);
+    // once those likely to have it are read, waiting on is of no use: the
+    // answer is theirs, and what finds the name without the C
+    e.ok("py 'rda.ctext.FEW = 2'");
+    let o = e.run(&["--timeout", "12", "find", "c", "&after"]);
+    has(
+        &o.err,
+        &[
+            "from the instructions, without the C: `rda xref to after` lists what uses it",
+            "error: find c would take about ",
+            " past its 12 s",
+        ],
+    );
+    assert_eq!(o.err.matches("rda xref to after").count(), 1, "{o:?}");
+    end(&o);
+    e.ok("py 'rda.ctext.FEW = 20'");
     // a count of some of them would be a wrong answer
     // (with a filter rda applies itself, too)
     for count in ["", " -f 'line > 0'"] {
@@ -3336,6 +3351,9 @@ T.decomp.decompile = lambda f, **k: (__import__("time").sleep(1), T.whole[0](f, 
     assert_eq!(first(r"\\+ 0x11540\\)"), r#"["far_up"]"#);
     assert_eq!(first("___chkstk_darwin("), r#"["by_probe"]"#);
     assert_eq!(first("v5 = v[0-9]"), "[]");
+    // an import's callers, which call its stub
+    e.obj("open hello");
+    has(&e.ok(r#"-d hello py 'T = rda.ctext; a = {"pattern": "printf("}; s = set(T._scope(a)); [rda.names.qualified(f) for f in T._likely(a, s)[1]]'"#), &[r#""main""#]);
     // of the functions searched alone, and in no more than its time
     assert_eq!(of("+ 0x540) = ", "far_up"), "[]");
     assert_eq!(of("+ 0x540) = ", "far_d"), r#"["far_down"]"#);

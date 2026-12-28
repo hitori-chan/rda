@@ -144,7 +144,7 @@ impl Session {
         let Error::Remote(r) = e else { return };
         if let Some(job) = self.hand_over(cmd, asked, args, left) {
             r.hint = Some(format!(
-                "it goes on in the background ({job}; `rda status` shows it), and the same command then answers at once; --timeout SECS waits for it instead"
+                "it goes on in the background ({job}), and the same command then answers at once; --timeout SECS waits for it instead"
             ));
         }
     }
@@ -161,7 +161,9 @@ impl Session {
             None => crate::background::start(self, cmd, asked, args).ok()?,
         };
         let when = left.map_or_else(String::new, |l| format!(", {}", about(l)));
-        Some(format!("pid {pid}{when}"))
+        Some(format!(
+            "pid {pid}{when}; `rda status` shows it, `kill {pid}` stops it"
+        ))
     }
 
     /// A signal stopped `cmd` at its slice in `args`: what SIGTERM stopped
@@ -218,7 +220,7 @@ impl Session {
         say::note(
             false,
             &format!(
-                "stopped by SIGTERM: {what} in the background ({job}; `rda status` shows it); run the same command again, and it goes on from there. `rda --timeout SECS` bounds a command without stopping it halfway"
+                "stopped by SIGTERM: {what} in the background ({job}); run the same command again, and it goes on from there. `rda --timeout SECS` bounds a command without stopping it halfway"
             ),
         );
     }
