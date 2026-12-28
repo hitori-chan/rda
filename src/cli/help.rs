@@ -431,6 +431,10 @@ fn menu(root: &clap::Command) -> StyledStr {
         let pad = " ".repeat(w - plain.chars().count());
         out.push_str(&format!("  {styled}{pad}  {help}\n"));
     }
+    out.push_str(
+        "\nA database opens with the first command that uses it, is saved after each\n\
+         change, and closes by itself when idle: a session needs no open, save or close.\n",
+    );
     out.push_str(&format!(
         "\nSee '{lit}rda help <command>{lit:#}' for more on a command,\n\
          and '{lit}rda help targets|filter|formats|py|workspace{lit:#}' for the syntax.\n"
