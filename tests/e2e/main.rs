@@ -12,13 +12,20 @@ use std::process::{Command, Stdio};
 
 use serde_json::{Value as Json, json};
 
+mod accesses;
 mod basics;
+mod calls;
 mod code;
 mod cxx;
 mod diff;
+mod export;
 mod firmware;
+mod functions;
 mod golang;
+mod kept;
+mod linux;
 mod objc;
+mod patches;
 mod store;
 mod unsaved;
 mod worker;

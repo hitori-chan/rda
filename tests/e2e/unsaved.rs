@@ -74,7 +74,7 @@ fn what_a_killed_process_had_not_saved_is_named() {
     for upgraded in [false, true] {
         e.ok("sym rename saved unwanted");
         if upgraded {
-            e.ok(super::worker::UPGRADED);
+            e.ok(super::kept::UPGRADED);
         }
         e.ok("close --no-save");
         assert!(!files(&e).contains(&"hello.i64.unsaved".into()));
