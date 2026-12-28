@@ -62,6 +62,13 @@ def exact(t: str) -> int:
     return target.must_map(target.resolve(t, fuzzy=False), t)
 
 
+def _meant(ea: int) -> int:
+    """`ea`, or the function a pointer of that value is to: Thumb code's
+    has its lowest bit set."""
+    to = ida.code_at(ea)
+    return to if ida.func_start(to) == to else ea
+
+
 @command("undo")
 def undo(args: dict) -> dict:
     if args.get("list"):
@@ -122,7 +129,7 @@ def sym_rename(args: dict) -> dict:
     another address holds is refused, but for an import's on an `ext_…`
     address (`_alias`)."""
     t, new = args["target"], _check_name(args["name"])
-    ea = exact(t)
+    ea = _meant(exact(t))
     if new.endswith("::vtable"):
         new = _vtable_symbol(ea, new)
     old = names.qualified(ea)
@@ -261,7 +268,7 @@ def fn_create(args: dict) -> dict:
 @command("fn_rm")
 def fn_rm(args: dict) -> dict:
     t = args["target"]
-    ea = exact(t)
+    ea = _meant(exact(t))
     f = ida.func_start(ea)
     if f is None:
         raise err.not_found(f"{target.shown(t, ea)} is in no function")
@@ -333,7 +340,7 @@ def _place(ea: int, kind: str) -> int:
     if f is None:
         raise err.not_found(f"{fmt.addr(ea)} is in no function", f"a {kind} comment needs one")
     if kind == "func":
-        if f != ea:
+        if f != _meant(ea):
             name = names.qualified(f)
             raise err.bad_args(
                 f"{fmt.addr(ea)} is in {name}, not its start",

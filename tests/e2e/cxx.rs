@@ -1244,6 +1244,15 @@ fn a_pointer_to_thumb_code_names_its_function() {
         col(&e.rows(typed), "target"),
         ["Timer::start", "Timer::stop"]
     );
+    // a write to what such a pointer holds is one to the function
+    assert_eq!(
+        e.obj("cmt set 0x20135 starts --kind func")["address"],
+        "00020134"
+    );
+    e.ok("sym rename 0x20135 begin");
+    assert_eq!(e.rows("fn ls begin")[0]["address"], "00020134");
+    e.fails("fn rm 0x20137", 2, &["not its start"]);
+    assert_eq!(e.obj("fn rm 0x20135")["address"], "00020134");
 }
 
 /// Two source files' classes of one name (each in an anonymous namespace):
