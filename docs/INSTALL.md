@@ -64,7 +64,7 @@ install -D rda/rda ~/.local/bin/rda   # a directory on your PATH
 ```console
 $ rda doctor
 check           ok  detail
-rda             ok  0.60.0 at /home/me/.cargo/bin/rda
+rda             ok  0.61.0 at /home/me/.cargo/bin/rda
 ida-nexus       ok  0.15.0, protocol 11: idalib starts
 IDA             ok  /opt/ida-pro-9.5
 nexus state     ok  /home/me/.idapro/nexus
