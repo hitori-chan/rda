@@ -438,7 +438,9 @@ calls      9
 - A callee's `cond` starts with its call's; a call in a loop's condition
   (a poll) puts the loop there.
 - Calls are followed into this database's functions, direct or virtual
-  (where one method is known), not into those that don't return.
+  (where one method is known), not into those that don't return. A note
+  counts the calls through a pointer it couldn't follow, and names the
+  methods a virtual call was taken to reach as the only ones here.
 
 ```console
 $ rda fn mem start --depth 2 -f 'kind = store' --fields function,depth,expr,value,cond -o tsv

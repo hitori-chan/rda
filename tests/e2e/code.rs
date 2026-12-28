@@ -547,6 +547,13 @@ fn a_drivers_callbacks() {
     assert_eq!(all.len(), 9, "{all:?}");
     e.obj("open --recover");
     assert_eq!(e.rows("fn ls"), all);
+    // what a call through a pointer reaches is not among the accesses
+    has(
+        &e.run("fn mem start --depth 1").err,
+        &[
+            "1 call through a pointer was not followed, so what it reaches isn't here: start (1); `rda cg callees start`",
+        ],
+    );
 }
 
 /// What a pointer refers to beside the code is data where the program says
@@ -2841,6 +2848,8 @@ fn refs_tree() {
     );
     // one deep stops at enable's call of wr; an accessor's calls are rows
     // with their arguments, and aren't followed
+    let o = e.run("fn mem start --depth 2");
+    assert!(!o.err.contains("not followed"), "{o:?}");
     let via = e.rows("fn mem start --depth 1 --via rd");
     assert_eq!(
         col(&via, "function kind expr")[..3],

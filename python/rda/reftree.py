@@ -23,6 +23,7 @@ import collections
 import re
 from dataclasses import dataclass
 
+import ida_bytes
 import ida_hexrays as hx
 import ida_xref
 
@@ -53,6 +54,7 @@ class _Call:
     target: int | None
     args: tuple
     cond: str | None
+    alone: bool  # the target is the only method here a virtual call may reach
 
 
 @dataclass(frozen=True)
@@ -101,7 +103,7 @@ class _Tree(refs._Visitor):
         while x.op == hx.cot_cast:
             x = x.x
         ea = self._ea(e)
-        to = x.obj_ea if x.op == hx.cot_obj else _settled(ea)
+        to, alone = (x.obj_ea, False) if x.op == hx.cot_obj and not _slot(x.obj_ea) else _settled(ea)
         args = []
         for a in e.a:
             if (k := self._constant(a)) is not None:
@@ -114,7 +116,7 @@ class _Tree(refs._Visitor):
             m = _NUMBER.match(text)
             args.append(_Arg(m[1] if m else text, params, _number(root) if index is None else None, off))
         cond = "; ".join(c for c in (self.cond(e), self.polled(e)) if c) or None
-        self.calls.append(_Call(ea, self._line(e) or 0, to, tuple(args), cond))
+        self.calls.append(_Call(ea, self._line(e) or 0, to, tuple(args), cond, alone))
 
     def _constant(self, a) -> _Arg | None:
         """A local variable only ever set to constants, as them."""
@@ -138,14 +140,30 @@ def _number(text: str) -> str:
     return fmt.hx(int(m[1], 0)) if m else text
 
 
-def _settled(ea: int) -> int | None:
-    """The one function a call site's references go to (a virtual call the
-    recovery passes settled), else None."""
-    out = set()
+def _slot(ea: int) -> bool:
+    """`ea` holds a pointer to call through, not an import's: it is no code."""
+    si = ida.seg(ea)
+    if si is None or ida.is_extern(si) or ida.func_start(ea) is not None or ida_bytes.is_code(ida_bytes.get_flags(ea)):
+        return False
+    outside = (ida.seg(x.to) for x in ida.refs_from(ea, ida_xref.XREF_DATA))
+    return not any(s is not None and ida.is_extern(s) for s in outside)
+
+
+def _settled(ea: int) -> tuple[int | None, bool]:
+    """The one function a call site's references go to (a tail call's too),
+    else None; whether it is only the one method here that a virtual call
+    may reach, by its name or discriminator, not by a vtable the code
+    names."""
+    from . import cxx
+
+    out, named = set(), False
     for x in ida.refs_from(ea, ida_xref.XREF_CODE):
-        if x.type in (ida_xref.fl_CN, ida_xref.fl_CF) and ida.func_start(x.to) == x.to:
+        if x.type in (ida_xref.fl_CN, ida_xref.fl_CF, ida_xref.fl_JN, ida_xref.fl_JF):
             out.add(x.to)
-    return out.pop() if len(out) == 1 else None
+            named |= bool(x.user)
+    if len(out) != 1 or ida.func_start(to := out.pop()) != to:
+        return None, False
+    return to, named and ((s := cxx.current().site(ea)) is None or s.vtable is None)
 
 
 def _followed(f: int | None) -> int | None:
@@ -183,7 +201,7 @@ def prepare(roots: list[int], depth: int, via: dict, first: bool = True) -> str 
         first = True
     key = (tuple(roots), depth, frozenset(via))
     if first or _walk.get("key") != key:
-        _walk.update(key=key, seen=set(), todo=collections.deque((f, 0) for f in roots))
+        _walk.update(key=key, seen=set(), blind={}, alone={}, todo=collections.deque((f, 0) for f in roots))
     seen: set[int] = _walk["seen"]
     todo: collections.deque = _walk["todo"]
     over = ctx.current().over
@@ -209,7 +227,11 @@ def prepare(roots: list[int], depth: int, via: dict, first: bool = True) -> str 
             continue
         for c in fn.items:
             if isinstance(c, _Call) and c.ea not in via:
+                if c.target is None:
+                    _walk["blind"].setdefault(f, set()).add(c.ea)
                 g = _followed(c.target)
+                if c.alone and g is not None:
+                    _walk["alone"][f, c.ea] = g
                 if g is not None and g not in seen:
                     todo.append((g, d + 1))
     return seen
@@ -402,5 +424,22 @@ def tree(args: dict) -> dict:
             f"{len(lost)} of the tree's functions didn't decompile, so their rows aren't here: "
             + ", ".join(names.qualified(g) or fmt.addr(g) for g in lost[:5])
             + (f" and {len(lost) - 5} more" if len(lost) > 5 else "")
+        )
+    if alone := _walk["alone"]:
+        n, to = len(alone), sorted(set(alone.values()))
+        ctx.note(
+            f"{n} virtual call{'s' if n > 1 else ''} went on into the only method here that "
+            f"{'each' if n > 1 else 'it'} may reach ({', '.join(map(names.qualified, to[:5]))}"
+            f"{f' and {len(to) - 5} more' if len(to) > 5 else ''}): a class in another image may have its own"
+        )
+    if blind := _walk["blind"]:
+        n = sum(map(len, blind.values()))
+        most = sorted(blind, key=lambda g: (-len(blind[g]), g))
+        ctx.note(
+            f"{n} call{'s' if n > 1 else ''} through a pointer {'were' if n > 1 else 'was'} not followed, so what "
+            f"{'they reach' if n > 1 else 'it reaches'} isn't here: "
+            + ", ".join(f"{names.qualified(g)} ({len(blind[g])})" for g in most[:5])
+            + (f" and {len(most) - 5} more functions" if len(most) > 5 else "")
+            + f"; `rda cg callees {fmt.word(names.qualified(most[0]))}` lists the methods known for its calls"
         )
     return {"rows": out, "total": len(out)}

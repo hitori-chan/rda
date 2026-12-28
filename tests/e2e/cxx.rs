@@ -808,6 +808,19 @@ fn virtual_call_types() {
             .trim(),
         "__int64 __fastcall(Reg *__hidden this, const char *)"
     );
+    // which `fn mem --depth` goes on into, as into a virtual method that is
+    // the only one here: that another image may have its own, it says
+    let only = "into the only method here that each may reach (Reg::getProperty)";
+    let rows = e.rows("fn mem _super_get --depth 1");
+    assert_eq!(col(&rows, "function depth")[1..], ["Reg::getProperty 1"]);
+    lacks(
+        &e.run("fn mem _super_get --depth 1").err,
+        &["only method here"],
+    );
+    has(
+        &e.run("fn mem _probe --depth 1").err,
+        &["2 virtual calls went on ", only],
+    );
     has(
         &e.ok("dec _super_get"),
         &["super_get(Reg *a1, const char *a2)", "(a1, a2);"],
