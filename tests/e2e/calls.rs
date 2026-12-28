@@ -258,6 +258,29 @@ fn a_programs_variadic_functions() {
     }
 }
 
+/// Callers call an import by its stub, whose prototype IDA has from its
+/// library: a person's for the import is the stub's too.
+#[test]
+fn a_persons_prototype_for_an_import_reaches_its_callers() {
+    let e = Env::new(&["hello"]);
+    e.obj("open hello");
+    let call = r#"printf("%s: %d\n""#;
+    has(&e.ok("dec main"), &[call]);
+    e.ok(&[
+        "type",
+        "apply",
+        "printf",
+        "int f(int fd, const char *format, ...)",
+    ]);
+    has(&e.ok("dec main"), &[r#"printf((int)"%s: %d\n""#]);
+    has(
+        &e.ok("dec .printf"),
+        &["printf(int fd, const char *format, ...)"],
+    );
+    e.ok("undo");
+    has(&e.ok("dec main"), &[call]);
+}
+
 /// A parameter with another name leaves the `...` of one like `open`, whose
 /// own C has a third: but for that third, which is said.
 #[test]

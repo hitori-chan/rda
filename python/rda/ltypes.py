@@ -731,7 +731,7 @@ def type_apply(args: dict) -> dict:
         raise refused(f"IDA would not give {fmt.addr(ea)} the type {decl!r}")
     origin.claim("protos" if is_func else "data", f"{ea:x}")
     if is_func:
-        imports.share_type(ea)
+        imports.share_type(ea, given=ida.is_extern(ida.seg(ea)))
     if stopped and _says_noreturn(tif) is False:
         ctx.note(
             f"IDA had {names.qualified(ea)} as one that doesn't return, which this prototype doesn't say: the callers it "

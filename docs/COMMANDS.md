@@ -756,7 +756,7 @@ fffffe000711237b  (29)  gpu-fw-early-wake-timeout-ms  refs=AGXArmFirmware::setup
 - **`type apply`** takes a prototype with or without a name (`int
   (AGXFoo *this, int n)`). It refuses one with fewer parameters than the
   mangled name declares, and to type code as data. It takes one for an
-  import too: `void __noreturn stop(const char *why)` says of a Windows
+  import too, and gives it to the stub the callers go by: `void __noreturn stop(const char *why)` says of a Windows
   program's what nothing in it shows, that no call of it returns. To
   take that back, `rda undo` to before it: after a prototype without
   `__noreturn`, the callers that IDA ended at the call stay so.

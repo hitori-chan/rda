@@ -108,20 +108,22 @@ def own_target(f: int | None) -> int | None:
     return t if t is not None and ida.func_start(t) == t and not ida.is_extern(ida.seg(t)) else None
 
 
-def share_type(f: int) -> None:
+def share_type(f: int, given: bool = False) -> None:
     """Give the prototype of `f` to its stubs: Hex-Rays takes a stub's from
     the first call it sees, whatever the function's is. Called for each
-    function decompiled: its stubs are found from what refers to it."""
+    function decompiled: its stubs are found from what refers to it. An
+    import's when a person gave it one (`given`): IDA has marked its stub's,
+    from a type library, as given too."""
     si = ida.seg(f)
-    if si is None or ida.is_extern(si) or ida.thunk_target(f) is not None:
+    if si is None or ida.is_extern(si) != given or ida.thunk_target(f) is not None:
         return
     stubs = stubs_of(f)
     t, had = ida_typeinf.tinfo_t(), ida_typeinf.tinfo_t()
     if not stubs or not ida_nalt.get_tinfo(t, f) or not t.is_func():
         return
     for s in stubs:
-        if not ida_nalt.is_userti(s) and not (ida_nalt.get_tinfo(had, s) and had.equals_to(t)):
-            ida_typeinf.apply_tinfo(s, t, ida_typeinf.TINFO_GUESSED)
+        if (given or not ida_nalt.is_userti(s)) and not (ida_nalt.get_tinfo(had, s) and had.equals_to(t)):
+            ida_typeinf.apply_tinfo(s, t, ida_typeinf.TINFO_DEFINITE if given else ida_typeinf.TINFO_GUESSED)
 
 
 _GOT = re.compile(r"(?:^|[.:_])(?:auth_)?got(?:$|\.)")  # `.got.plt`, `__auth_got`
